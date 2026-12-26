@@ -63,8 +63,9 @@ export class BattleMap {
     let hit, from, path;
     const coast = (iso, v) => { const [a, b, x1, y1] = M.box[iso], own = new Set(), k = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500); for (const o of M.isos) { const q = M.box[o]; if (o === iso || q[0] > x1 + .1 || q[2] < a - .1 || q[1] > y1 + .1 || q[3] < b - .1) continue; for (const p of M.shape(o).geometry.coordinates) for (const z of p) for (const u of z) own.add(k(u)); } const c = v.filter(p => !own.has(k(p)) && !(p[0] > 46 && p[0] < 55.5 && p[1] > 36 && p[1] < 47.6)); return c.length ? c : v; };
     if (r.type === 'land') { // the point on the shared border that lies nearest to the line between the capitals
-      const cell = new Map(), key = (x, y) => Math.floor(x / .5) + ':' + Math.floor(y / .5); for (const p of verts(fa.geometry.coordinates)) { const k = key(p[0], p[1]); (cell.get(k) || cell.set(k, []).get(k)).push(p); }
-      let best = Infinity, near = Infinity, nearP = null; for (const p of verts(fd.geometry.coordinates)) { let m = Infinity; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const q of cell.get(key(p[0] + i * .5, p[1] + j * .5)) || []) { const dx = (p[0] - q[0]) * Math.cos(p[1] * RAD), dy = p[1] - q[1], s = dx * dx + dy * dy; if (s < m) m = s; } if (m < near) { near = m; nearP = p; } if (m < .002) { const t = dist(p, att.at) * .8 + dist(p, def.at); if (t < best) { best = t; hit = p; } } }
+      const id = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500), own = new Set(verts(fa.geometry.coordinates).map(id)), all = verts(fd.geometry.coordinates), both = all.filter(p => own.has(id(p))); let nearP = null;
+      if (both.length) { let best = Infinity; for (const p of both) { const t = dist(p, att.at) * .8 + dist(p, def.at); if (t < best) { best = t; hit = p; } } } // both sides use the same points along a shared border
+      else { let m = Infinity; const pa = thin(va, 400); for (const p of thin(all, 400)) for (const q of pa) { const d = dist(p, q); if (d < m) { m = d; nearP = p; } } }
       hit = hit || nearP || toward(att.at, def.at, dist(att.at, def.at) / 2); from = toward(hit, att.at, D * .5);
     } else if (r.type === 'far') {
       const nearest = (v, at) => v.reduce((m, p) => { const d = dist(p, at); return d < m[0] ? [d, p] : m; }, [Infinity, v[0]])[1], shore = coast(def.iso, vd), port = PORTS[att.iso] || [nearest(coast(att.iso, va), att.at)]; path = r.navy > .02 && seaRoute(M.world, port, [nearest(shore, def.at), ...thin(shore, 140)], def.at) || [port[0], nearest(shore, def.at)]; hit = path.at(-1); from = before(path, D);
@@ -124,10 +125,22 @@ export class BattleMap {
     const F = new Float32Array(gw * gh).fill(Infinity), Q = [[]], step = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]]; for (const i of src) { F[i] = 0; Q[0].push(i); }
     for (let b = 0; b < Q.length; b++) for (const i of Q[b] || []) { if (F[i] < b * .5 - .51) continue; const x = i % gw, y = i / gw | 0; for (const [dx, dy, k] of step) { const X = x + dx, Y = y + dy, j = Y * gw + X; if (X < 0 || Y < 0 || X >= gw || Y >= gh || !md[j]) continue; const d = F[i] + k; if (d < F[j] - 1e-4) { F[j] = d; const q = Math.floor(d * 2); (Q[q] ||= []).push(j); } } }
     const n = noise(this.seed), s = 1 / Math.max(5, I.D * .28 / kmc); for (let i = 0; i < F.length; i++) if (F[i] < Infinity) F[i] = F[i] * kmc * (1 + .34 * n((i % gw) * s, (i / gw | 0) * s)); S.F = F;
-    const dir = Math.atan2(S.homeD[1] / g - hy, S.homeD[0] / g - hx) || 0, px = -Math.sin(dir), py = Math.cos(dir), pr = src.map(i => [(i % gw - hx) * px + ((i / gw | 0) - hy) * py, i]).sort((a, b) => a[0] - b[0]), K = land ? this.W > 560 ? 4 : 3 : 3, wide = pr.at(-1)[0] - pr[0][0], gapc = land ? clamp(wide / K, 38 / g, 110 / g) : 38 / g, mid = land ? pr[pr.length >> 1][0] : 0, len = Math.max(I.D / kmc * 1.15, 10);
-    S.axes = Array.from({ length: K }, (_, k) => { const o = mid + (k - (K - 1) / 2) * gapc, [t, i] = pr.reduce((m, q) => Math.abs(q[0] - o) < Math.abs(m[0] - o) ? q : m), miss = o - t, a = [i % gw + .5 + px * miss, (i / gw | 0) + .5 + py * miss], sp = (k - (K - 1) / 2) * len * (land ? .1 : .26), e = [a[0] + Math.cos(dir) * len + px * sp, a[1] + Math.sin(dir) * len + py * sp]; return { a, e, len: Math.hypot(e[0] - a[0], e[1] - a[1]) }; });
+    const dir = Math.atan2(S.homeD[1] / g - hy, S.homeD[0] / g - hx) || 0, px = -Math.sin(dir), py = Math.cos(dir), inView = src.filter(i => { const x = i % gw * g, y = (i / gw | 0) * g; return x > 34 && y > 34 && x < this.W - 34 && y < this.H - 40; }), pr = (inView.length > 5 ? inView : src).map(i => [(i % gw - hx) * px + ((i / gw | 0) - hy) * py, i]).sort((a, b) => a[0] - b[0]), K = targets.length < 90 ? 1 : land ? this.W > 560 ? 4 : 3 : 3, wide = pr.at(-1)[0] - pr[0][0], gapc = land ? clamp(wide / K, 38 / g, 110 / g) : 38 / g, mid = land ? pr[pr.length >> 1][0] : 0; S.dir = [Math.cos(dir), Math.sin(dir)]; S.across = [px, py];
+    S.axes = Array.from({ length: K }, (_, k) => { const o = mid + (k - (K - 1) / 2) * gapc, [t, i] = pr.reduce((m, q) => Math.abs(q[0] - o) < Math.abs(m[0] - o) ? q : m), miss = o - t; return { a: [i % gw + .5 + px * miss, (i / gw | 0) + .5 + py * miss], o: o + hx * px + hy * py }; }); S.len = 0;
   }
-  frontOn(S, ax, x) { const { F, gw, gh } = S, n = Math.max(12, Math.ceil(ax.len * 1.5)); let last = ax.a; for (let i = 0; i <= n; i++) { const t = i / n, X = lerp(ax.a[0], ax.e[0], t), Y = lerp(ax.a[1], ax.e[1], t), j = (Y | 0) * gw + (X | 0); if (X < 0 || Y < 0 || X >= gw || Y >= gh || F[j] === Infinity) { if (i > 3) break; continue; } if (F[j] >= x) return [X, Y]; last = [X, Y]; } return last; }
+  /** Where the units stand: on the front, spread out along it and facing across it. */
+  stand(S, x, t) {
+    if (S.pos && t === S.at) return S.pos; const { F, gw, gh, g, md, ma, axes, across } = S, kmc = g / S.pxkm, lo = x - .6 * kmc, hi = x + 1.7 * kmc, cand = [], m = 32 / g, val = (X, Y, f) => { if (X < 0 || Y < 0 || X >= gw || Y >= gh) return f; const i = Y * gw + X; return md[i] && F[i] < Infinity ? F[i] : ma[i] ? -4 * kmc : f; };
+    for (let i = 0; i < F.length; i++) if (F[i] >= lo && F[i] < hi) { const X = i % gw, Y = i / gw | 0; if (X > m && Y > m && X < gw - m && Y < gh - m - 2) cand.push([X, Y, X * across[0] + Y * across[1], F[i]]); }
+    const old = S.pos, near = old && t > S.at && t - S.at < 1.2, used = [], out = []; for (const k of axes.map((_, k) => k).sort((p, q) => Math.abs(p - (axes.length - 1) / 2) - Math.abs(q - (axes.length - 1) / 2))) {
+      const ax = axes[k], ref = near ? old[k] : null; let best = Infinity, b = null; for (const q of cand) { let c = Math.abs(q[2] - ax.o) + .15 * Math.hypot(q[0] - ax.a[0], q[1] - ax.a[1]); if (ref) c += .5 * Math.hypot(q[0] - ref.x / g, q[1] - ref.y / g); if (c >= best) continue; for (const u of used) if (Math.hypot(q[0] - u[0], q[1] - u[1]) * g < 35) { c += 500; break; } if (c < best) { best = c; b = q; } }
+      if (b && best >= 500 && used.length) { out[k] = null; continue; } // the front is too short for one more unit
+      if (!b) { out[k] = old && old[k] ? old[k] : { x: ax.a[0] * g, y: ax.a[1] * g, ux: S.dir[0], uy: S.dir[1] }; used.push([out[k].x / g, out[k].y / g]); continue; } used.push(b);
+      let ux = 0, uy = 0; for (const d of [2, 4, 6]) { ux += (val(b[0] + d, b[1], b[3]) - val(b[0] - d, b[1], b[3])) / d; uy += (val(b[0], b[1] + d, b[3]) - val(b[0], b[1] - d, b[3])) / d; } let l = Math.hypot(ux, uy); if (l < 1e-6) { [ux, uy] = S.dir; l = 1; } let q = { x: (b[0] + .5) * g, y: (b[1] + .5) * g, ux: ux / l, uy: uy / l };
+      if (ref) { const e = .16, h = z => lerp(ref[z], q[z], e), v = Math.hypot(h('ux'), h('uy')) || 1; q = { x: h('x'), y: h('y'), ux: h('ux') / v, uy: h('uy') / v }; } out[k] = q;
+    }
+    S.at = t; return (S.pos = out);
+  }
 
   // ---------- mock battlefields ----------
   mockLand(mt) {
@@ -194,8 +207,8 @@ export class BattleMap {
     }
     const sea = I.r.type !== 'land'; if (sea && (I.r.navy > .02 || !S.wide)) this.route(S, now, t);
     this.drawArcs(t, a => { const mine = a.s === at, tg = S.targets, q = tg.length ? tg[Math.floor(a.k * tg.length)] : 0, target = tg.length ? [(q % S.gw + .5) * S.g, ((q / S.gw | 0) + .5) * S.g] : S.homeD, base = S.wide ? [S.homeA[0] + (a.m - .5) * 30, S.homeA[1] + (a.k - .5) * 24] : [lerp(S.from[0], S.homeA[0], .3 + .5 * a.m), lerp(S.from[1], S.homeA[1], .3 + .5 * a.m) + (a.k - .5) * 40], home = S.capD || S.homeD; return mine ? [base, target] : [[lerp(home[0], S.hit[0], a.m * .4), lerp(home[1], S.hit[1], a.m * .4)], S.wide ? base : [lerp(S.hit[0], base[0], .3 + .8 * a.k), lerp(S.hit[1], base[1], .3 + .8 * a.k)]]; });
-    if (!S.wide && S.axes) S.axes.forEach((ax, k) => {
-      const [X, Y] = this.frontOn(S, ax, Math.max(0, x)).map(v => v * S.g), dx = ax.e[0] - ax.a[0], dy = ax.e[1] - ax.a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, kind = ['inf', 'arm', 'arm', 'inf'][k], off = 21;
+    if (!S.wide && S.axes) this.stand(S, Math.max(0, x), t).forEach((u, k) => {
+      if (!u) return; const { x: X, y: Y, ux, uy } = u, kind = ['inf', 'arm', 'arm', 'inf'][k], off = 21;
       if (!sea || landed) this.unit(X - ux * off, Y - uy * off, at, kind, 1 - now.a.strain); this.unit(X + ux * off, Y + uy * off, de, ['arm', 'inf', 'inf', 'arm'][k], 1 - now.b.strain);
     });
   }
