@@ -1,0 +1,1 @@
+# military-power-50
