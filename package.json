@@ -1,0 +1,1 @@
+{ "name": "military-power-50", "private": true, "type": "module", "scripts": { "build": "node model/build.mjs" } }
