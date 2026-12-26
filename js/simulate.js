@@ -121,7 +121,7 @@ function metrics() {
   const real = isReal(f), far = real && run.war.reach.type !== 'land', sw = f === 'attackB', two = (g, r) => sw ? [g(r.b), g(r.a)] : [g(r.a), g(r.b)], st = g => sw ? [g(s0.b), g(s0.a)] : [g(s0.a), g(s0.b)], ashore = r => far && !r.landed;
   const close = r => { const x = (r.x || 0) / r.D, a = real ? (ashore(r) ? 0 : r.a.strain) : Math.max(r.a.strain, -x), b = Math.max(ashore(r) ? 0 : r.b.strain, x, real && r.a.sup > .75 ? r.dmg : 0); return (sw ? [b, a] : [a, b]).map(v => Math.min(1, Math.max(0, v))); }, m = [];
   m.push([far ? 'Soldiers on the ground there' : 'Soldiers in the fight', r => far ? (sw ? [r.b.T, ashore(r) ? 0 : r.a.T] : [ashore(r) ? 0 : r.a.T, r.b.T]) : two(q => q.T, r), thousand, far ? (sw ? [s0.b.T, 0] : [0, s0.b.T]) : st(q => q.T)]);
-  if (!far) m.push(['Tanks and artillery', r => two(q => q.F, r), v => num(v), st(q => q.F)]); m.push(['Drone firepower', r => two(q => q.Dr, r), v => num(v), st(q => q.Dr)], ['Combat aircraft', r => two(q => q.A, r), v => num(v), st(q => q.A)]);
+  if (!far) m.push(['Tanks and artillery', r => two(q => q.F, r), v => num(v), st(q => q.F)]); m.push([far ? 'Drone firepower on the ground there' : 'Drone firepower', r => two(q => q.Dr, r), v => num(v), far ? (sw ? [s0.b.Dr, 0] : [0, s0.b.Dr]) : st(q => q.Dr)], ['Combat aircraft', r => two(q => q.A, r), v => num(v), st(q => q.A)]);
   if (far) m.push(['Strength at sea', r => sw ? [r.sy, r.sx] : [r.sx, r.sy], v => num(v), sw ? [T[0].sy0, T[0].sx0] : [T[0].sx0, T[0].sy0]]);
   m.push(['Weeks of ammunition in store', r => two(q => q.S, r), v => v < .05 ? 'none' : v < 10 ? v.toFixed(1) : num(v), st(q => q.S)], ['Control of the sky', r => two(q => q.sup, r), pct, [0, 0], 1], ['How close to collapse', close, pct, [0, 0], 1]); return m;
 }
