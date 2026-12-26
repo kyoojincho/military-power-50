@@ -20,7 +20,7 @@ export async function ranking(root, D) {
     <div class="finds">
       <div><h2>Three nations lead clearly</h2><p>${list(T.slice(0, 3).map(the)).replace(/^t/, 'T')} stay on top in both the scores and the simulated wars.</p></div>
       <div><h2>Fourth to eighth are close</h2><p>${list(mid.map(n => n.name))} sit within ${Math.round(gap)} points. In the simulated league, South Korea comes ${ord(D.by.KOR.league[0])}.</p></div>
-      <div><h2>Big changes against GFP</h2><p>${up.slice(0, 3).map(n => `${n.name} (+${diff(n)})`).join(', ')} gain the most places. ${up.slice(-2).reverse().map(n => `${n.name} (${sign(diff(n))})`).join(' and ')} lose the most.</p></div>
+      <div><h2>Big changes against GFP</h2><p>${up.slice(0, 2).map(n => `${n.name} (+${diff(n)})`).join(' and ')} gain the most places. ${up.slice(-2).reverse().map(n => `${n.name} (${sign(diff(n))})`).join(' and ')} lose the most.</p></div>
     </div>
     <div class="tools" role="search">
       <label class="f"><span>Find a nation</span><input id="q" type="search" autocomplete="off" placeholder="Name"></label>
