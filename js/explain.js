@@ -22,7 +22,7 @@ export function outcome(s, z) {
   const { A, B, opt: o } = s, f = o.field, r = f === 'attackB' ? s.rba : s.rab, { at, de } = roles(A, B, f), W = z.win === 'A' ? A : z.win === 'B' ? B : null, L = W === A ? B : A, x = Math.abs(z.x || 0), D = z.D, wk = z.week, full = f === 'sea' ? seaSpan(o) : span(o.weeks), gained = x < 1 ? 'less than 1 km' : `${num(x)} km`;
   if (z.how === 'nuclear') { const R = z.risk === 'A' ? A : B; return { head: 'The run stops at nuclear risk', body: `After ${span(wk)}, ${the(R)} is close to collapse, and it has nuclear weapons. A government in that position might use them, so the simulation stops here and names no winner.` }; }
   if (f === 'plains' || f === 'mountains') return {
-    front: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `Its army pushed the front ${num(D)} km forward, right across the battlefield. ${Pos(L)} army could not stop it.` }),
+    front: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `Its army pushed the front ${num(D)} km forward, right across the battlefield to ${L.capital}. ${Pos(L)} army could not stop it.` }),
     broke: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `${Pos(L)} army broke. It lost more soldiers than it could bear, while ${pos(W)} army held together.${weary(wk)}` }),
     bothbroke: () => ({ head: 'Both armies break', body: `After ${span(wk)} both armies had lost more soldiers than they could bear. Nobody was left to win.` }),
     ahead: () => ({ head: `${The(W)} is ahead when time runs out`, body: x > .3 * D ? `After ${full} its army had moved the front ${num(x)} km forward, but it had not finished the war.` : `After ${full} the front had not moved far, but its army had clearly more fighting strength left.` }),

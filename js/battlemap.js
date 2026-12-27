@@ -54,7 +54,7 @@ export class BattleMap {
   /** war: { A, B, field, trace, end, reach, map }. For a real map the trace’s side a is the attacker. */
   load(war) {
     this.size(); this.colours(); this.war = war; this.seed = war.seed % 9973 + 1; this.scenes = []; const f = war.field; this.real = f === 'attackA' || f === 'attackB'; this.beat = Math.max(1, war.trace.length / 52); this.count();
-    if (this.real) this.loadReal(); else if (f === 'sea') this.scenes = [this.seaScene()]; else this.scenes = [this.mockLand(f === 'mountains')];
+    if (this.real) this.loadReal(); else if (f === 'sea') this.scenes = [this.seaScene()]; else this.scenes = [this.mockLand(f === 'mountains')]; if (!this.real) this.goals(this.scenes[0]);
     for (const S of this.scenes) this.plan(S);
   }
   /** The trace names the attacker a. On the map a is always the blue side. */
@@ -77,7 +77,7 @@ export class BattleMap {
   key() {
     const o = this.one, f = this.war.field, real = this.real, n = x => Math.round(x).toLocaleString('en-CA'), out = [], s = real ? this.attSide : 'a', peak = real ? this.scenes.some(S => S.peaks) : false;
     if (this.has('men')) out.push(['men', `${n(o.men * 1000)} soldiers`]); if (this.has('arm')) out.push(['arm', `${n(o.arm)} tanks and guns`]); if (this.has('dro')) out.push(['dro', `Drones worth ${n(o.dro)} tanks`]); if (this.has('air')) out.push(['air', o.air === 1 ? '1 aircraft' : `${n(o.air)} aircraft`]); if (this.has('sea')) out.push(['sea', o.sea === 1 ? '1 warship' : `${n(o.sea)} warships`]);
-    out.push(['hit', 'Strike that hits'], ['shot', 'Strike shot down']); if (f !== 'sea') out.push(['burn', 'Strike damage']); if (f !== 'sea') out.push(['front', 'Front line']); if (real) out.push(['taken', 'Land taken'], ['capital', 'Capital city']); if (peak) out.push(['peaks', 'Mountains']);
+    out.push(['hit', 'Strike that hits'], ['shot', 'Strike shot down']); if (f !== 'sea') out.push(['burn', 'Strike damage']); if (f !== 'sea') out.push(['front', 'Front line']); if (real) out.push(['taken', 'Land taken']); out.push(['capital', 'Capital city']); if (peak) out.push(['peaks', 'Mountains']);
     return out.map(([type, text]) => ({ type, text, side: s }));
   }
 
@@ -200,6 +200,11 @@ export class BattleMap {
     });
     S.pk = W * .84 / (2 * D); S.pxkm = S.pk; return S;
   }
+  /** On neutral ground each capital stands where the front has to arrive for the other side to win. At sea it marks the coast. */
+  goals(S) {
+    const { W, H, ctx } = this, X = S.kind === 'sea' ? Math.max(15, W * .032) : W * .08; ctx.font = '680 14px Archivo, sans-serif';
+    S.caps = [['a', this.war.A, X], ['b', this.war.B, W - X]].map(([s, n, x]) => ({ x, y: H * .5, lx: s === 'a' ? x + 12 : x - 12 - ctx.measureText(n.capital).width, ly: H * .5 + 5, name: n.capital, side: s }));
+  }
   gridLines(x, s) { const { W, H, c } = this; x.strokeStyle = c.ink; x.globalAlpha = .13; x.lineWidth = .7; x.beginPath(); for (let X = W / 2 % s; X < W; X += s) { x.moveTo(X, 0); x.lineTo(X, H); } for (let Y = H / 2 % s; Y < H; Y += s) { x.moveTo(0, Y); x.lineTo(W, Y); } x.stroke(); x.globalAlpha = 1; }
   seaScene() {
     const { W, H, c } = this, n = noise(this.seed * 5 + 1), g = 4, gw = Math.ceil(W / g) + 1, gh = Math.ceil(H / g) + 1, F = new Float32Array(gw * gh), isl = [[.5, .2, .05], [.47, .57, .042], [.545, .84, .052], [.545, .4, .02], [.44, .86, .018]], m = Math.min(W, H * 1.3) / g;
@@ -237,7 +242,7 @@ export class BattleMap {
     const { ctx, W, H, dpr } = this, T = this.war.trace, n = T.length, t = clamp(week, 0, n), i = Math.min(n - 1, Math.floor(t)), f = t >= n ? 1 : t - i, now = T[i], before = T[i - 1], x = lerp(before ? before.x || 0 : 0, now.x || 0, ease(f)); this.week = week;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; const landed = now.landed || (this.war.end.how === 'thrown' && i >= n - 1), S = this.scenes[1] && landed ? this.scenes[1] : this.scenes[0];
     const last = this.last, jump = !last || last.S !== S || t < last.t || t - last.t > 1.5 * this.beat; this.last = { S, t }; ctx.drawImage(S.base, 0, 0, W, H);
-    if (S.kind === 'land') this.drawLand(S, x, t, jump); else if (S.kind === 'sea') this.drawSea(S, t); else this.drawReal(S, x, now, t, landed, jump); this.labels(S, Math.max(0, x), i); this.drawScale(S);
+    if (S.kind === 'land') this.drawLand(S, x, t, jump); else if (S.kind === 'sea') this.drawSea(S, t); else this.drawReal(S, x, now, t, landed, jump); this.labels(S, x, i); this.drawScale(S);
   }
   drawLand(S, x, t, jump) {
     const { ctx, W, H, c } = this, X = y => W / 2 + (x + S.n(y * .016, 3) * 14 + S.n(y * .05, t / this.beat * .12) * 4) * S.pk, line = () => { for (let y = -4; y <= H + 4; y += 6) y < 0 ? ctx.moveTo(X(y), y) : ctx.lineTo(X(y), y); };
@@ -278,21 +283,21 @@ export class BattleMap {
     const T = this.war.trace, i = Math.min(T.length - 1, Math.floor(t)), f = clamp(t - i, 0, 1), { ctx, c } = this; for (const s of ['a', 'b']) { const q = this.row(s), g = k => lerp(i ? T[i - 1][q][k] : 0, T[i][q][k], f), mended = (g('blows') - g('hurt')) * S.per; for (const m of S.marks[s]) if (t >= m.w) burn(ctx, c, m.x, m.y, m.r, (t - m.w) / (this.beat * 1.6), m.j < mended ? .2 : 1, m.j); }
   }
   missiles(S, t) {
-    const { ctx, c } = this; for (const a of S.arcs) {
+    if (t <= 0) return; const { ctx, c } = this; for (const a of S.arcs) { // nothing flies before the war starts
       if (t < a.t0 || t > a.t1 + this.beat) continue; let from, to = a.to; if (S.kind === 'sea') { const o = a.s === 'a' ? 'b' : 'a', k = s => Math.max(1, Math.ceil(this.n(s, 'sea', t))); from = S.at(Math.floor(a.a * k(a.s)), a.s); to = S.at(Math.floor(a.b * k(o)), o); } else { const h = S.air[a.s] || S.ships || S.from; from = [h[0] + (a.a - .5) * 60, h[1] + (a.b - .5) * 44]; }
       const u = clamp((t - a.t0) / (a.t1 - a.t0), 0, 1), stop = a.hit ? 1 : .5 + .3 * a.b, L = Math.hypot(to[0] - from[0], to[1] - from[1]), lift = Math.min(70, L * .28), P = q => [lerp(from[0], to[0], q), lerp(from[1], to[1], q) - lift * 4 * q * (1 - q)], after = (t - a.t1) / this.beat;
       if (u < 1) { const q = Math.min(stop, u * stop * 1.02), tail = Math.max(0, q - .2); ctx.lineCap = 'round'; for (const [w, col, al] of [[3.6, c.paper, .7], [1.9, c[a.s], .95]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.globalAlpha = al; ctx.beginPath(); for (let k = 0; k <= 6; k++) { const [X, Y] = P(lerp(tail, q, k / 6)); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); } ctx.globalAlpha = 1; } else if (!a.hit) { const [X, Y] = P(stop); cross(ctx, c, X, Y, clamp(1 - after, 0, 1), 4); } else if (S.kind === 'sea') burn(ctx, c, to[0], to[1], 8, clamp(after, 0, .99), 1 - clamp(after, 0, 1), 3);
     }
   }
-  /** Aircraft fly loops between their base and a target. Their number follows the air force that is left. */
+  /** Aircraft fly loops between their base and a target. Their number follows the air force that is left. Before the war they patrol at home. */
   planes(S, t) {
-    const { ctx, c, W, H } = this, T = this.war.trace, now = T[Math.min(T.length - 1, Math.floor(t))], b = t / this.beat, z = (S.wide ? .8 : .95) * (W > 560 ? 1 : .88); if (S.kind === 'sea' && !S.at) return;
+    const { ctx, c, W, H } = this, T = this.war.trace, now = T[Math.min(T.length - 1, Math.floor(t))], b = t / this.beat, z = (S.wide ? .8 : .95) * (W > 560 ? 1 : .88), out = lerp(S.wide ? .1 : .36, 1, clamp(b / .8, 0, 1)); if (S.kind === 'sea' && !S.at) return;
     for (const s of ['a', 'b']) {
       const n = this.n(s, 'air', t), o = s === 'a' ? 'b' : 'a', base = S.air[s] || S.ships || S.from, sup = S.kind === 'sea' ? .3 : now[this.row(s)].sup, side = s === 'a' ? 3 : 8;
       for (let i = 0; i < Math.ceil(n); i++) {
         const ph = b / (4.6 + 2 * hash(i, 1, side)) + hash(i, 2, side), k = Math.floor(ph), f = Math.min(1, (ph - k) / .94), x0 = clamp(base[0] + (i % 3 - 1) * 15, 12, W - 12), y0 = clamp(base[1] + ((i / 3 | 0) - .5) * 15, 14, H - 22); let to;
         if (S.kind === 'sea') to = S.at(Math.floor(hash(i, k, side) * Math.max(1, Math.ceil(this.n(o, 'sea', t)))), o); else if (sup > .5 || !S.cols) to = this.aim(S, o, 900 + i * 31 + k * 7); else { const q = S.cols.filter(Boolean), p = q[Math.floor(hash(i, k, side) * q.length)]; to = p && [p.x + (hash(i, k, 71) - .5) * 60, p.y + (hash(i, k, 72) - .5) * 60]; } if (S.kind === 'land' && sup <= .5) { const y = H * (.12 + .76 * hash(i, k, side)); to = [S.X(y) + (s === 'a' ? 26 : -26), y]; } if (!to) to = [W / 2, H / 2];
-        const w = TAU * f, dx = to[0] - x0, dy = to[1] - y0, L = Math.hypot(dx, dy) || 1, h = clamp(L * .12, 8, 26) * (hash(i, 4, side) < .5 ? -1 : 1), q = (1 - Math.cos(w)) / 2, v = Math.sin(w) * h, X = x0 + dx * q - dy / L * v, Y = y0 + dy * q + dx / L * v, ax = dx * Math.sin(w) / 2 - dy / L * Math.cos(w) * h, ay = dy * Math.sin(w) / 2 + dx / L * Math.cos(w) * h; plane(ctx, c, X, Y, Math.atan2(ay, ax), s, .4 + .6 * clamp(n - i, 0, 1), z);
+        const w = TAU * f, dx = (to[0] - x0) * out, dy = (to[1] - y0) * out, L = Math.hypot(dx, dy) || 1, h = clamp(L * .12, 8, 26) * (hash(i, 4, side) < .5 ? -1 : 1), q = (1 - Math.cos(w)) / 2, v = Math.sin(w) * h, X = x0 + dx * q - dy / L * v, Y = y0 + dy * q + dx / L * v, ax = dx * Math.sin(w) / 2 - dy / L * Math.cos(w) * h, ay = dy * Math.sin(w) / 2 + dx / L * Math.cos(w) * h; plane(ctx, c, X, Y, Math.atan2(ay, ax), s, .4 + .6 * clamp(n - i, 0, 1), z);
       }
     }
     for (const q of S.crash) { const u = (t - q.t) / (this.beat * 1.8); if (u < 0 || u > 1 || S.kind === 'sea') continue; const p = this.aim(S, q.s === 'a' ? 'b' : 'a', 3000 + q.h); if (!p) continue; const Y = p[1] - 16 + 16 * u; ctx.strokeStyle = c.soft; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.globalAlpha = .5 * (1 - u); ctx.beginPath(); ctx.moveTo(p[0] - 14, p[1] - 28); ctx.quadraticCurveTo(p[0] - 5, p[1] - 20, p[0], Y); ctx.stroke(); ctx.globalAlpha = 1; plane(ctx, c, p[0], Y, 1.1, q.s, 1 - u, z); cross(ctx, c, p[0], Y, 1 - u, 5); }
@@ -307,7 +312,8 @@ export class BattleMap {
   /** Names, damage and capitals stay readable above everything that moves. */
   labels(S, x, i) {
     const { ctx, c, W, H } = this, T = this.war.trace, hurt = s => S.kind === 'sea' ? 0 : T[i][this.row(s)].hurt, note = s => { const v = hurt(s); return this.week > 0 && v >= .01 ? `Damage ${Math.min(100, Math.round(v * 100))}%` : ''; };
-    if (S.kind !== 'real') { for (const [s, n, X, al] of [['a', this.war.A, 14, 'left'], ['b', this.war.B, W - 14, 'right']]) { this.text(ctx, n.name, X, 25, `720 ${W > 560 ? 17 : 15}px Archivo, sans-serif`, c[s], 5, al); const d = note(s); if (d) this.text(ctx, d, X, 43, '620 13px Archivo, sans-serif', c.ink, 4, al); } return; }
+    if (S.kind !== 'real') { for (const [s, n, X, al] of [['a', this.war.A, 14, 'left'], ['b', this.war.B, W - 14, 'right']]) { this.text(ctx, n.name, X, 25, `720 ${W > 560 ? 17 : 15}px Archivo, sans-serif`, c[s], 5, al); const d = note(s); if (d) this.text(ctx, d, X, 43, '620 13px Archivo, sans-serif', c.ink, 4, al); }
+      for (const q of S.caps) { capital(ctx, c, q.x, q.y, S.kind === 'land' && (q.side === 'b' ? x : -x) >= S.D * .985 ? (q.side === 'b' ? 'a' : 'b') : null); this.text(ctx, q.name, q.lx, q.ly, '680 14px Archivo, sans-serif', c.ink, 4); } return; }
     for (const s of ['a', 'b']) { const q = S.tag[s]; if (!q) continue; this.text(ctx, q.name, q.x, q.y, q.font, c[s], 4.5, 'center'); const d = note(s); if (d) this.text(ctx, d, q.x, q.y + 17, '620 13px Archivo, sans-serif', c.ink, 4, 'center'); }
     for (const q of S.caps) if (q.far) { const w = q.w / 2 + 8, r = Math.cos(q.a) > 0; this.text(ctx, q.name, q.x + (r ? -6 : 6), q.y + 4.5, '680 13px Archivo, sans-serif', c.ink, 4, 'center'); ctx.save(); ctx.translate(q.x + (r ? w : -w), q.y); ctx.rotate(q.a); ctx.fillStyle = c.ink; ctx.strokeStyle = c.paper; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-4, -5.5); ctx.lineTo(-4, 5.5); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore(); }
       else { capital(ctx, c, q.x, q.y, q.own === 'd' && !S.wide && S.fall <= x && x > 0 ? this.attSide : null); this.text(ctx, q.name, q.lx, q.ly, '680 14px Archivo, sans-serif', c.ink, 4); }
