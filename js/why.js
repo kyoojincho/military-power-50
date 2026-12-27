@@ -11,6 +11,7 @@ const times = r => r >= 9.5 ? `${Math.round(r)} times` : `${f1(r).replace('.0', 
 const against = r => r > 1.12 ? `${times(r)} as strong as` : r > .89 ? 'about as strong as' : r > .55 ? `only ${pct(r)} as strong as` : r > .45 ? 'only half as strong as' : r > .02 ? `only ${pct(r)} as strong as` : 'far weaker than';
 const weeks = x => x < .05 ? 'none' : x > 51.9 ? 'more than 52 weeks' : x < 1.05 && x > .95 ? '1 week' : `${x < 10 ? f1(x).replace('.0', '') : num(x)} weeks`;
 /** Turns amounts into shares of the whole, the largest first. */
+const change = (a, b) => a === b ? b : `${a} → ${b}`;                                                                  // from the start to this week
 const causes = parts => { const t = parts.reduce((a, p) => a + Math.max(0, p[1]), 0); return t > 1e-6 ? parts.map(([l, v]) => [l, Math.max(0, v) / t]).filter(p => p[1] >= .005).sort((p, q) => q[1] - p[1]) : []; };
 
 export const TITLE = { pop: 'Population', men: 'Soldiers', lost: 'Casualties', guns: 'Tanks and artillery', dro: 'Drones', air: 'Combat aircraft', ships: 'Strength at sea', ammo: 'Ammunition', sky: 'Control of the sky', dmg: 'Damage from strikes', end: 'How close to collapse', def: 'Air defences', front: 'The front line', land: 'Landing an army' };
@@ -24,7 +25,7 @@ const WHAT = {
   ships: () => 'Ships, aircraft, missiles and drones that can fight over the water.',
   ammo: () => 'How long the guns could keep firing without new deliveries.',
   sky: z => `How freely a side can fly over the enemy.${z.real ? ' Above 75%, its strikes can force a surrender.' : ''}`,
-  dmg: z => `How much industry and infrastructure strikes have destroyed. ${z.real ? 'At 100% the country gives in, if the attacker also controls the sky.' : 'On neutral ground this does not decide the war.'}`,
+  dmg: z => `How much industry and infrastructure strikes have destroyed. ${z.real ? 'At 100% the country gives in, if the attacker also controls more than 75% of the sky.' : 'On neutral ground this does not decide the war.'}`,
   end: z => `A side is beaten at 100%: ${z.real ? 'its army breaks, it loses too much ground, or strikes force it to give in' : 'its army breaks, or it loses too much ground'}. The highest value counts.`,
   def: () => 'Air defence batteries, counted by quality.',
 };
@@ -43,7 +44,7 @@ const BLOCK = {
     }
     const sends = attacks && 'It sends about 70% of its army. The rest guards the country.'; if (!v) return { head: k(v0.T), lines: [sends, v0.pool >= .5 ? `It can add ${k(v0.pool)} trained reservists in the first ten weeks.` : 'It has almost no trained reserves.'] };
     const joined = [K.reserve >= .5 && `${k(K.reserve)} reservists`, K.recruits >= .5 && `${k(K.recruits)} recruits`].filter(Boolean);
-    return { head: `${k(v0.T)} → ${k(v.T)}`, lines: [sends, joined.length && `${list(joined)} joined.`, v.lost >= .1 ? `${k(v.lost)} were killed, wounded or captured.` : 'It has hardly lost anyone yet.'] };
+    return { head: change(k(v0.T), k(v.T)), lines: [sends, joined.length && `${list(joined)} joined.`, v.lost >= .1 ? `${k(v.lost)} were killed, wounded or captured.` : 'It has hardly lost anyone yet.'] };
   },
   lost({ n, m, v, e, K, attacks }, z) {
     if (!v || v.lost < .1) return { head: 'none', lines: [z.far && !z.t?.landed ? 'The armies have not met on the ground.' : 'The fighting has hardly begun.'] };
@@ -52,23 +53,23 @@ const BLOCK = {
   },
   guns({ n, v, v0, K }, z) {
     const hill = z.f === 'mountains' && 'In the mountains only about a third of them can be used.'; if (!v) return { head: n0(v0.F * z.arm), lines: [`About ${pct(.30 + .055 * n.judged.operate)} of its equipment works today, and old models count for less.`, hill] };
-    return { head: `${n0(v0.F * z.arm)} → ${n0(v.F)}`, lines: [`It lost ${n0(K.gunsLost)}${K.gunsNew >= .5 ? ` and received ${n0(K.gunsNew)} new or repaired ones` : ''}.`, v.m < .97 && `Ammunition is short, so only ${pct(v.m)} of them can fire this week.`, hill] };
+    return { head: change(n0(v0.F * z.arm), n0(v.F)), lines: [`It lost ${n0(K.gunsLost)}${K.gunsNew >= .5 ? ` and received ${n0(K.gunsNew)} new or repaired ones` : ''}.`, v.m < .97 && `Ammunition is short, so only ${pct(v.m)} of them can fire this week.`, hill] };
   },
   dro({ n, m, v, v0, p }, z) {
     if (!v || (z.far && !z.t.landed && n === z.at)) return { head: n0(v0.Dr * z.dro), lines: [z.far && n === z.at ? 'Its drones fight at the front only after its army has landed.' : p.drMax > p.dr * 1.15 ? `Its factories can raise this to ${n0(p.drMax * z.dro)} within a year.` : p.dr >= .5 && 'Its factories already work at full speed.'] };
     const g = v.dr / Math.max(p.dr, 1e-6), out = .4 + .6 * v.struck * (1 - .5 * v.long);
-    return { head: `${n0(v0.Dr * z.dro)} → ${n0(v.Dr)}`, lines: [g > 1.15 ? `Its factories switched to drones and now make ${times(g)} as many.` : g < .87 ? `It can now make ${pct(1 - g)} fewer than at the start.` : 'Its factories replace about as many as it uses.', out < .95 && `${v.struck < .97 && v.long > .05 ? 'Strikes on factories and missing imports cut' : v.struck < .97 ? 'Strikes on factories cut' : 'Missing imports cut'} the output by ${pct(1 - out)}.`, v.jam < .97 ? `${Pos(m)} jamming stops about ${pct(1 - v.jam)} of them.` : v.jam > 1.03 && `${The(m)} is worse at jamming, so about ${pct(v.jam - 1)} more get through.`, v.m < .97 && 'Explosives are short, so some of them cannot attack.'] };
+    return { head: change(n0(v0.Dr * z.dro), n0(v.Dr)), lines: [g > 1.15 ? `Its factories switched to drones and now make ${times(g)} as many.` : g < .87 ? `It can now make ${pct(1 - g)} fewer than at the start.` : 'Its factories replace about as many as it uses.', out < .95 && `${v.struck < .97 && v.long > .05 ? 'Strikes on factories and missing imports cut' : v.struck < .97 ? 'Strikes on factories cut' : 'Missing imports cut'} the output by ${pct(1 - out)}.`, v.jam < .97 ? `${Pos(m)} jamming stops about ${pct(1 - v.jam)} of them.` : v.jam > 1.03 && `${The(m)} is worse at jamming, so about ${pct(v.jam - 1)} more get through.`, v.m < .97 && 'Explosives are short, so some of them cannot attack.'] };
   },
   air({ n, m, v, v0, e0, p, q, K, attacks }, z) {
     if (!v) return { head: n0(v0.A), lines: [`It owns ${num(n.assets.cbt)} combat aircraft. Those that do not work today are left out${n.assets.f5 ? ', and a stealth fighter counts as about two' : ', and old ones count for less'}.`] }; if (v0.A < .5) return { head: 'none', lines: ['It has almost no combat aircraft that work.'] };
-    const lost = K.airFight + K.airDefence + K.airBase, bar = causes([[`${pos(m)} aircraft`, K.airFight], ['air defences on the ground', K.airDefence], ['strikes on air bases', K.airBase]]), r = e0.A * q.q / (v0.A * p.q), crew = q.q / p.q, top = bar[0]?.[0] || '', head = `${n0(v0.A)} → ${n0(v.A)}`, fresh = K.airNew >= 1 && `It has received ${n0(K.airNew)} new ones since the second year.`;
+    const lost = K.airFight + K.airDefence + K.airBase, bar = causes([[`${pos(m)} aircraft`, K.airFight], ['air defences on the ground', K.airDefence], ['strikes on air bases', K.airBase]]), r = e0.A * q.q / (v0.A * p.q), crew = q.q / p.q, top = bar[0]?.[0] || '', head = change(n0(v0.A), n0(v.A)), fresh = K.airNew >= 1 && `It has received ${n0(K.airNew)} new ones since the second year.`;
     if (lost < .06 * v0.A) return { head, lines: ['It has lost very few.', r < .8 && `Its air force is ${times(Math.min(99, 1 / Math.max(r, 1e-6)))} as strong as ${pos(m)}.`, fresh] };
     const why = top.endsWith('aircraft') ? r > 1.2 ? e0.A > v0.A * 1.05 ? `${Pos(m)} air force was ${times(r)} as strong from the start. It had ${n0(e0.A)} aircraft against ${n0(v0.A)}${crew > 1.1 ? ', and better trained crews' : ''}.` : `${The(m)} has no more aircraft, but better crews and upkeep make each one worth ${f1(crew)} of its own.` : r > .8 ? 'Both air forces are about equally strong, so both keep losing aircraft.' : 'Its air force is stronger, but flying over enemy land still costs aircraft.' : top.startsWith('air def') ? e0.D >= 1 ? `It flies over ${pos(m)} land, which about ${n0(e0.D)} good air defence batteries protect.` : `It flies over ${pos(m)} land, where air defences can hit it.` : `${Pos(m)} missiles and long-range drones reach its air bases.`;
     return { head, by: `It lost ${n0(lost)} to`, bar, lines: [why, fresh] };
   },
   def({ m, v, v0, e, K }) {
     const lost = K.defStrike + K.defPlanes, bar = causes([[`${pos(m)} missiles and drones`, K.defStrike], [`${pos(m)} aircraft`, K.defPlanes]]);
-    return { head: `${n0(v0.D)} → ${n0(v.D)}`, by: lost >= .5 ? `It lost ${n0(lost)} to` : '', bar, lines: [lost < .5 ? 'It has lost almost none.' : bar[0]?.[0].endsWith('aircraft') ? `${The(m)} controls ${pct(e.sup)} of the sky, so its aircraft can hunt the batteries.` : `${Pos(m)} missiles keep coming, and every battery that falls lets more of them through.`] };
+    return { head: change(n0(v0.D), n0(v.D)), by: lost >= .5 ? `It lost ${n0(lost)} to` : '', bar, lines: [lost < .5 ? 'It has lost almost none.' : bar[0]?.[0].endsWith('aircraft') ? `${The(m)} controls ${pct(e.sup)} of the sky, so its aircraft can hunt the batteries.` : `${Pos(m)} missiles keep coming, and every battery that falls lets more of them through.`] };
   },
   ships({ n, m, v0, e0, p, q, attacks }, z) {
     const mine = (x, x0, att) => { const a = z.real ? att ? seaParts(x, x0.jam, z.R.navy, z.R.air, z.R.missile) : [...seaParts(x, x0.jam), .05 * x.D * x.q] : seaParts(x, x0.jam); return a; }, sum = a => a.reduce((t, x) => t + x, 0) + .5, own = mine(p, v0, attacks), their = mine(q, e0, z.real && !attacks), r = sum(own) / sum(their), x = z.t ? (z.rec(n) === 'a' ? z.t.sx / z.t.sx0 : z.t.sy / z.t.sy0) : 1;
@@ -77,7 +78,7 @@ const BLOCK = {
   ammo({ n, v, v0, p }, z) {
     const help = z.help && (p.aid > 0 || n.iso === 'UKR') && 'Deliveries from partners are included.'; if (!v) return { head: weeks(v0.S), lines: [`Its factories can make ${pct(p.ap)} of what its guns fire in heavy fighting.`, help] };
     const best = v.make / Math.max(.05, v.struck * (1 - .5 * v.long)), cut = [v.struck < .97 && 'without strikes on its factories', v.long > .05 && 'with normal imports'].filter(Boolean), dry = z.T.find(t => t[z.rec(n)].m < .97)?.w;
-    return { head: `${weeks(v0.S)} → ${weeks(v.S)}`, lines: [v.m >= .97 ? v.make >= .995 ? v.make > 1.02 ? 'Its factories make more than its guns fire, so the store grows.' : 'Its factories make about as much as its guns fire, so the store hardly changes.' : `Its factories make ${pct(v.make)} of what its guns fire, so the store shrinks. ${v.S / Math.max(.004, 1 - v.make) > 51.9 ? 'It still lasts for more than a year.' : `At this rate it is empty in about ${weeks(Math.max(1, Math.round(v.S / Math.max(.004, 1 - v.make))))}.`}` : `The store ran out ${z.on(dry)}. Its factories make ${pct(v.make)} of what its guns need, so the rest stay silent.`, cut.length && v.make < .995 && best - v.make > .02 && `${cut[0][0].toUpperCase() + list(cut).slice(1)} they could make ${pct(best)}.`, help] };
+    return { head: change(weeks(v0.S), weeks(v.S)), lines: [v.m >= .97 ? v.make >= .995 ? v.make > 1.02 ? 'Its factories make more than its guns fire, so the store grows.' : 'Its factories make about as much as its guns fire, so the store hardly changes.' : `Its factories make ${pct(v.make)} of what its guns fire, so the store shrinks. ${v.S / Math.max(.004, 1 - v.make) > 51.9 ? 'It still lasts for more than a year.' : `At this rate it is empty in about ${weeks(Math.max(1, Math.round(v.S / Math.max(.004, 1 - v.make))))}.`}` : `The store ran out ${z.on(dry)}. Its factories make ${pct(v.make)} of what its guns need, so the rest stay silent.`, cut.length && v.make < .995 && best - v.make > .02 && `${cut[0][0].toUpperCase() + list(cut).slice(1)} they could make ${pct(best)}.`, help] };
   },
   sky({ n, m, v, attacks }, z) {
     if (!v) return { head: '0%', lines: ['The fight for the sky begins in the first week.'] }; const [own, planes, guns, near] = v.sky, r = own / (planes + guns + 1e-9);
@@ -90,9 +91,9 @@ const BLOCK = {
   end({ n, m, v, v0, p, e, K, attacks }, z) {
     const t = z.t; if (!v) return { head: '0%', meters: [], lines: [`Its army breaks when it has lost about ${pct(p.lim)} of all the soldiers it has called up.`] };
     const x = (t.x || 0) / t.D, ground = !z.real ? (z.rec(n) === 'a' ? -x : x) : attacks ? 0 : x, afoot = !z.far || t.landed, M = [];
-    if (afoot) M.push(['Losses, against what its army can bear', v.strain]); if (!z.real || (!attacks && afoot)) M.push(['Ground lost, against what decides the war', Math.max(0, ground)]); if (z.real && !attacks) M.push([`Strike damage${e.sup > .75 ? '' : `, which counts only while ${the(m)} controls the sky`}`, Math.min(1, t.dmg || 0), e.sup > .75 ? 1 : 0]);
+    if (afoot) M.push(['Losses, against what its army can bear', v.strain]); if (!z.real || (!attacks && afoot)) M.push(['Ground lost, against what decides the war', Math.max(0, ground)]); if (z.real && !attacks) M.push([`Strike damage${e.sup > .75 ? '' : `, which counts once ${the(m)} controls more than 75% of the sky (now ${pct(e.sup)})`}`, Math.min(1, t.dmg || 0), e.sup > .75 ? 1 : 0]);
     const meters = M.map(([l, y, on = 1]) => [l, Math.min(1, Math.max(0, y)), on]), top = meters.filter(q => q[2]).sort((a, b) => b[1] - a[1])[0], low = [v.long > .05 && p.lim * .25 * v.long > .005 && 'shortages at home', v.tired > .01 && 'tiredness of the war'].filter(Boolean);
-    const army = afoot && v.lost >= .1 ? [K.healed >= .5 ? `It has lost ${k(v.lost)} soldiers, but ${k(K.healed)} of them have recovered. The rest are ${pct(v.cum / v.tot)} of all it has called up, and its army breaks at ${pct(v.limit)}.` : `It has lost ${k(v.lost)} soldiers, ${part(v.cum / v.tot)} of all it has called up. Its army breaks at ${pct(v.limit)}.`, low.length ? `That limit was ${pct(p.lim)} at the start. ${low[0][0].toUpperCase() + list(low).slice(1)} lowered it.` : `That limit comes from its will to fight (${f1(p.will)} out of 10) and its political unity (${f1(p.unity)} out of 10).`] : [];
+    const army = afoot && v.lost >= .1 ? [K.healed >= .5 ? `It has lost ${k(v.lost)} soldiers, but ${k(K.healed)} of them have recovered. The rest are ${pct(v.cum / v.tot)} of all it has called up, and its army breaks at ${pct(v.limit)}.` : `It has lost ${k(v.lost)} soldiers, ${part(v.cum / v.tot)} of all it has called up. Its army breaks at ${pct(v.limit)}.`, low.length && pct(p.lim) !== pct(v.limit) ? `That limit was ${pct(p.lim)} at the start. ${low[0][0].toUpperCase() + list(low).slice(1)} lowered it.` : `That limit comes from its will to fight (${f1(p.will)} out of 10) and its political unity (${f1(p.unity)} out of 10).`] : [];
     return { head: pct(top ? top[1] : 0), meters, lines: army.length ? army : [attacks ? 'Its army is not in danger, because it is not fighting on the ground.' : ''] };
   },
 };
