@@ -1,10 +1,13 @@
 // Draws a war on a canvas: a real map around the border or landing place, or a mock battlefield.
-// Blue rectangles and red diamonds follow the shapes of military map symbols, so colour is never the only difference.
+// The number of symbols follows the numbers of the war model: one symbol always stands for the same amount on both sides.
+import { unit, plane, ship, capital, burn, cross, peaks, frontLine } from './symbols.js';
 const TAU = Math.PI * 2, RAD = Math.PI / 180, R = 6371;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
 function hash(x, y, s) { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function noise(seed) { const f = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = ease(x - i), v = ease(y - j); return lerp(lerp(hash(i, j, seed), hash(i + 1, j, seed), u), lerp(hash(i, j + 1, seed), hash(i + 1, j + 1, seed), u), v) * 2 - 1; }; return (x, y) => .6 * f(x, y) + .28 * f(x * 2.1 + 7, y * 2.1) + .12 * f(x * 4.3, y * 4.3 + 3); }
 const dist = (a, b) => { const p = a[1] * RAD, q = b[1] * RAD, d = (a[0] - b[0]) * RAD; return R * Math.acos(clamp(Math.sin(p) * Math.sin(q) + Math.cos(p) * Math.cos(q) * Math.cos(d), -1, 1)); };
+/** The point that lies km away in a compass direction. */
+function dest(a, deg, km) { const d = km / R, p = a[1] * RAD, b = deg * RAD, q = Math.asin(Math.sin(p) * Math.cos(d) + Math.cos(p) * Math.sin(d) * Math.cos(b)); return [a[0] + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p), Math.cos(d) - Math.sin(p) * Math.sin(q)) / RAD, q / RAD]; }
 function toward(a, b, km) { const f = d3.geoInterpolate(a, b), d = dist(a, b) || 1; return f(km / d); }
 
 /** Marching squares: line pieces where the field crosses a level. */
@@ -44,15 +47,38 @@ const length = path => path.slice(1).reduce((t, p, i) => t + dist(path[i], p), 0
 
 export class BattleMap {
   constructor(canvas) { this.cv = canvas; this.ctx = canvas.getContext('2d'); }
-  size() { const W = this.cv.clientWidth, H = this.cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1); if (this.W !== W || this.H !== H || this.dpr !== dpr) { this.W = W; this.H = H; this.dpr = dpr; this.cv.width = W * dpr; this.cv.height = H * dpr; return true; } return false; }
-  colours() { const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue('--' + n).trim(); this.c = { paper: v('paper'), ink: v('ink'), soft: v('soft'), line: v('line'), land: v('land'), water: v('water'), waterl: v('water-l'), waterd: v('water-d'), contour: v('contour'), wood: v('wood'), a: v('blue'), as: v('blue-s'), b: v('red'), bs: v('red-s') }; }
+  size() { const W = this.cv.clientWidth, H = this.cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1); if (this.W !== W || this.H !== H || this.dpr !== dpr) { this.W = W; this.H = H; this.dpr = dpr; this.z = W > 560 ? 1 : .82; this.cv.width = W * dpr; this.cv.height = H * dpr; return true; } return false; }
+  colours() { const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue('--' + n).trim(); this.c = { paper: v('paper'), ink: v('ink'), soft: v('soft'), line: v('line'), land: v('land'), water: v('water'), waterl: v('water-l'), waterd: v('water-d'), contour: v('contour'), wood: v('wood'), burn: v('burn'), a: v('blue'), as: v('blue-s'), b: v('red'), bs: v('red-s') }; }
   layer(draw, g = 1) { const c = document.createElement('canvas'), k = g === 1 ? this.dpr : 1 / g; c.width = Math.max(1, Math.round(this.W * k)); c.height = Math.max(1, Math.round(this.H * k)); const x = c.getContext('2d', g === 1 ? undefined : { willReadFrequently: true }); x.setTransform(k, 0, 0, k, 0, 0); draw(x); return c; }
 
   /** war: { A, B, field, trace, end, reach, map }. For a real map the trace’s side a is the attacker. */
   load(war) {
-    this.size(); this.colours(); this.war = war; this.seed = war.seed % 9973 + 1; this.scenes = []; const f = war.field;
-    if (f === 'attackA' || f === 'attackB') this.loadReal(); else if (f === 'sea') this.scenes = [this.seaScene()]; else this.scenes = [this.mockLand(f === 'mountains')];
-    this.arcs = this.planArcs();
+    this.size(); this.colours(); this.war = war; this.seed = war.seed % 9973 + 1; this.scenes = []; const f = war.field; this.real = f === 'attackA' || f === 'attackB'; this.beat = Math.max(1, war.trace.length / 52); this.count();
+    if (this.real) this.loadReal(); else if (f === 'sea') this.scenes = [this.seaScene()]; else this.scenes = [this.mockLand(f === 'mountains')];
+    for (const S of this.scenes) this.plan(S);
+  }
+  /** The trace names the attacker a. On the map a is always the blue side. */
+  row(s) { return !this.real || this.war.field === 'attackA' ? s : s === 'a' ? 'b' : 'a'; }
+
+  // ---------- how many symbols ----------
+  /** Picks round amounts for one symbol, the same for both sides, so that the larger side fits on the map. */
+  count() {
+    const w = this.war, T = w.trace, s0 = T.start, big = this.W > 560, sea = w.field === 'sea', ships = n => n.assets.major + n.assets.cap, nat = { a: w.A, b: w.B }, get = {};
+    for (const s of ['a', 'b']) {
+      const q = this.row(s), att = this.real && q === 'a', r = w.reach, fly = att ? r.air : 1, fleet = ships(nat[s]) * (att ? r.navy : 1), land = !this.real || r.type === 'land', left = t => q === 'a' ? t.sx / t.sx0 : t.sy / t.sy0, wet = sea || (this.real && !land && r.navy > .02);
+      get[s] = { men: t => sea ? 0 : t.a ? t[q].T : att && !land ? 0 : s0[q].T, arm: t => sea ? 0 : t.a ? t[q].F : att && !land ? 0 : s0[q].F, dro: t => sea ? 0 : t.a ? t[q].Dr : att && !land ? 0 : s0[q].Dr, air: t => fly * (sea ? s0[q].A * (t.sx ? left(t) : 1) : t.a ? t[q].A : s0[q].A), sea: t => wet ? fleet * (t.sx ? left(t) : 1) : 0 };
+    }
+    const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 3, 4, 5, 10].find(k => k * p >= v * .93) * p; }, top = k => Math.max(1e-6, ...['a', 'b'].flatMap(s => [get[s][k]({}), ...T.map(get[s][k])])), heavy = Math.max(top('arm'), top('dro')), one = { men: Math.max(1, nice(top('men') / (big ? 12 : 8))), arm: Math.max(5, nice(heavy / (big ? 7 : 6))), air: Math.max(1, nice(top('air') / (big ? 8 : 6))), sea: Math.max(1, nice(top('sea') / (sea ? 13 : big ? 8 : 6))) }; one.dro = one.arm;
+    this.one = one; this.n = (s, k, t) => { const n = T.length, u = clamp(t, 0, n), i = Math.min(n - 1, Math.floor(u)), f = u - i, was = i ? T[i - 1] : {}, v = lerp(get[s][k](was), get[s][k](T[i]), u >= n ? 1 : f) / one[k]; return v > .02 ? Math.max(.3, v) : 0; };
+    this.has = k => top(k) > .05 * one[k] && top(k) > .01; this.most = Math.max(...['a', 'b'].map(s => ['men', 'arm', 'dro'].reduce((m, k) => m + Math.ceil(Math.max(get[s][k]({}), ...T.map(get[s][k])) / one[k]), 0)), 1);
+    this.slots = Object.fromEntries(['a', 'b'].map(s => [s, ['men', 'arm', 'dro'].flatMap(k => { const m = Math.ceil(Math.max(get[s][k]({}), ...T.map(get[s][k])) / one[k]); return Array.from({ length: Math.min(m, 14) }, (_, i) => ({ k, i, at: (i + .5) / m })); }).sort((p, q) => p.at - q.at)]));
+  }
+  /** Entries for the key under the map: only what this war shows. */
+  key() {
+    const o = this.one, f = this.war.field, real = this.real, n = x => Math.round(x).toLocaleString('en-CA'), out = [], s = real ? this.attSide : 'a', peak = real ? this.scenes.some(S => S.peaks) : false;
+    if (this.has('men')) out.push(['men', `${n(o.men * 1000)} soldiers`]); if (this.has('arm')) out.push(['arm', `${n(o.arm)} tanks and guns`]); if (this.has('dro')) out.push(['dro', `Drones worth ${n(o.dro)} tanks`]); if (this.has('air')) out.push(['air', o.air === 1 ? '1 aircraft' : `${n(o.air)} aircraft`]); if (this.has('sea')) out.push(['sea', o.sea === 1 ? '1 warship' : `${n(o.sea)} warships`]);
+    out.push(['hit', 'Strike that hits'], ['shot', 'Strike shot down']); if (f !== 'sea') out.push(['burn', 'Strike damage']); if (f !== 'sea') out.push(['front', 'Front line']); if (real) out.push(['taken', 'Land taken'], ['capital', 'Capital city']); if (peak) out.push(['peaks', 'Mountains']);
+    return out.map(([type, text]) => ({ type, text, side: s }));
   }
 
   // ---------- real map ----------
@@ -60,7 +86,7 @@ export class BattleMap {
     const w = this.war, M = w.map, att = w.field === 'attackA' ? w.A : w.B, def = w.field === 'attackA' ? w.B : w.A, r = w.reach, fa = M.shape(att.iso), fd = M.shape(def.iso), D = w.trace[0].D; this.attSide = w.field === 'attackA' ? 'a' : 'b'; this.defSide = this.attSide === 'a' ? 'b' : 'a';
     const area = p => d3.geoArea({ type: 'Polygon', coordinates: [p[0]] }), big = f => { const ps = f.geometry.coordinates.map(p => [area(p), p]).sort((x, y) => y[0] - x[0]), c = d3.geoCentroid({ type: 'Polygon', coordinates: ps[0][1] }); return { c, ps: ps.filter(([s, p]) => s > ps[0][0] * .07 && dist(p[0][0], c) < 3200).map(x => x[1]) }; };
     const ma = big(fa), md = big(fd), verts = ps => ps.flatMap(p => p[0]), va = verts(ma.ps), vd = verts(md.ps), thin = (v, n) => v.filter((_, i) => i % Math.ceil(v.length / n) === 0);
-    let hit, from, path;
+    let hit, from, path = null;
     const coast = (iso, v) => { const [a, b, x1, y1] = M.box[iso], own = new Set(), k = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500); for (const o of M.isos) { const q = M.box[o]; if (o === iso || q[0] > x1 + .1 || q[2] < a - .1 || q[1] > y1 + .1 || q[3] < b - .1) continue; for (const p of M.shape(o).geometry.coordinates) for (const z of p) for (const u of z) own.add(k(u)); } const c = v.filter(p => !own.has(k(p)) && !(p[0] > 46 && p[0] < 55.5 && p[1] > 36 && p[1] < 47.6)); return c.length ? c : v; };
     if (r.type === 'land') { // the point on the shared border that lies nearest to the line between the capitals
       const id = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500), own = new Set(verts(fa.geometry.coordinates).map(id)), all = verts(fd.geometry.coordinates), both = all.filter(p => own.has(id(p))); let nearP = null;
@@ -71,16 +97,22 @@ export class BattleMap {
       const nearest = (v, at) => v.reduce((m, p) => { const d = dist(p, at); return d < m[0] ? [d, p] : m; }, [Infinity, v[0]])[1], shore = coast(def.iso, vd), port = PORTS[att.iso] || [nearest(coast(att.iso, va), att.at)]; path = r.navy > .02 && seaRoute(M.world, port, [nearest(shore, def.at), ...thin(shore, 140)], def.at) || [port[0], nearest(shore, def.at)]; hit = path.at(-1); from = before(path, D);
     } else { const pa = thin(coast(att.iso, va), 260), pd = thin(coast(def.iso, vd), 420), w = seaCells(M.world), pairs = pd.map(p => { let m = Infinity, q0; for (const q of pa) { const s = dist(p, q); if (s < m) { m = s; q0 = q; } } return [m + .25 * dist(p, def.at), p, q0, m]; }).sort((x, y) => x[0] - y[0]);
       const open = ([, p, q, m]) => { const f = d3.geoInterpolate(p, q), n = Math.ceil(m / 40); for (let k = 1; k < n; k++) if (m * k / n > 75 && m * (1 - k / n) > 75 && !w[cellOf(f(k / n))]) return false; return true; }; [, hit, from] = pairs.find(open) || pairs[0]; }
-    path = path || [from, hit]; const gap = dist(hit, from), mk = (centre, km) => { const p = d3.geoAzimuthalEqualArea().rotate([-centre[0], -centre[1]]).scale(Math.min(this.W, this.H * 1.25) / 2 / (2 * Math.sin(Math.min(2.6, km / R) / 2))).translate([this.W / 2, this.H / 2]).precision(.5); const half = Math.hypot(this.W, this.H) / 2 / p.scale(); p.clipAngle(Math.min(175, half / RAD + 4)); p.centre = centre; p.half = half * R; return p; };
-    const info = { att, def, fa, fd, hit, from, path, D, r };
+    path = path || [from, hit]; const info = { att, def, fa, fd, hit, from, path, D, r };
+    // The view shows both capitals. Where that would make the front too small to follow, a pointer at the edge shows the way to the capital.
+    const small = this.W > 560 ? 50 : 34, ring = k => [0, 60, 120, 180, 240, 300].map(b => dest(hit, b, k)), scene = (must, extra) => { let v; for (const caps of [[def.at, att.at], [def.at], [att.at], []]) { v = this.view([...must, ...caps]); if (D * v.scale() / R >= small || v.scale() > .62 * this.view(must).scale()) break; } this.scenes.push(this.realScene(v, { ...info, ...extra })); };
     if (r.type === 'far') {
       const W8 = M.world, see = [...thin(va, 160), ...thin(vd, 160), ...(r.navy > .02 ? path : [])], lon = see.map(q => q[0]).sort((x, y) => x - y); let gapAt = [lon[0] + 360 - lon.at(-1), lon.at(-1)]; for (let i = 1; i < lon.length; i++) if (lon[i] - lon[i - 1] > gapAt[0]) gapAt = [lon[i] - lon[i - 1], lon[i - 1]];
       const p = d3.geoNaturalEarth1().rotate([180 - (gapAt[1] + gapAt[0] / 2), 0]).precision(.5); p.fitExtent([[22, 30], [this.W - 22, this.H - 24]], { type: 'MultiPoint', coordinates: see }); this.scenes.push(this.realScene(p, { ...info, fa: W8[att.iso] || fa, fd: W8[def.iso] || fd, wide: true }));
-      if (w.trace.some(t => t.landed)) this.scenes.push(this.realScene(mk(toward(hit, def.at, Math.min(D * .45, dist(hit, def.at))), clamp(1.6 * D, 42, 760)), { ...info, landing: true }));
+      if (w.trace.some(t => t.landed)) scene([hit, ...ring(clamp(.8 * D, 24, 420))], { landing: true });
     } else if (r.type === 'narrow') {
-      const view = Math.max(gap * .8 + D * .8, 150); this.scenes.push(this.realScene(mk(d3.geoInterpolate(from, toward(hit, def.at, Math.min(D * .6, dist(hit, def.at))))(.55), view), { ...info, landing: true }));
-      if (D * 4 < view && w.trace.some(t => t.landed)) this.scenes.push(this.realScene(mk(toward(hit, def.at, Math.min(D * .45, dist(hit, def.at))), Math.max(1.7 * D, 42)), { ...info, landing: true })); // too small to see from afar
-    } else this.scenes.push(this.realScene(mk(toward(hit, def.at, Math.min(D * .38, dist(hit, def.at) * .8)), clamp(1.55 * D, 50, 820)), info));
+      scene([from, hit, ...ring(clamp(.45 * D, 20, 300))], { landing: true }); const v = this.scenes[0];
+      if (D * v.pxkm < 34 && w.trace.some(t => t.landed)) scene([hit, ...ring(Math.max(D, 16))], { landing: true });                 // too small to see from afar
+    } else scene([hit, ...ring(clamp(.7 * D, 18, 380))], {});
+  }
+  /** A map view that holds all given points, with room for names at the edges. */
+  view(pts) {
+    const { W, H } = this, pad = W > 560 ? [[58, 46], [W - 58, H - 52]] : [[38, 42], [W - 38, H - 46]], mp = { type: 'MultiPoint', coordinates: pts }, mk = c => d3.geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).precision(.5); let c = d3.geoCentroid(mp), p;
+    for (let i = 0; i < 4; i++) { p = mk(c).fitExtent(pad, mp); c = p.invert([W / 2, H / 2]); } p = mk(c).scale(Math.min(p.scale(), 60000)).translate([W / 2, H / 2]); const half = Math.hypot(W, H) / 2 / p.scale(); p.clipAngle(Math.min(175, half / RAD + 4)); p.centre = c; p.half = half * R; return p;
   }
   realScene(proj, I) {
     const { W, H, c } = this, M = this.war.map, g = W > 560 ? 4 : 3, gw = Math.ceil(W / g), gh = Math.ceil(H / g), as = c[this.attSide + 's'], ds = c[this.defSide + 's'], path = d3.geoPath(proj), pxkm = proj.scale() * (I.wide ? .87 : 1) / R, S = { kind: 'real', I, g, gw, gh, pxkm, wide: I.wide };
@@ -90,16 +122,17 @@ export class BattleMap {
     const draw = (x, f, fill, stroke, lw) => { x.beginPath(); path.context(x)(f); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw; x.stroke(); } };
     const mask = f => { const m = this.layer(x => { x.beginPath(); path.context(x)(f); x.fillStyle = '#000'; x.fill(); }, g), d = m.getContext('2d').getImageData(0, 0, m.width, m.height).data, o = new Uint8Array(gw * gh); for (let y = 0; y < Math.min(gh, m.height); y++) for (let x = 0; x < Math.min(gw, m.width); x++) o[y * gw + x] = d[(y * m.width + x) * 4 + 3] > 110 ? 1 : 0; return o; };
     S.clip = x => { x.beginPath(); path.context(x)(I.fd); x.clip(); }; S.P = p => proj(p);
-    const L = p => { const q = proj(p); return q && q[0] > 12 && q[1] > 16 && q[0] < W - 12 && q[1] < H - 14 ? q : null; }, edge = p => { const q = proj(p) || [W / 2, H / 2], dx = q[0] - W / 2, dy = q[1] - H / 2, k = Math.min(1, (W / 2 - 14) / Math.abs(dx || 1), (H / 2 - 14) / Math.abs(dy || 1)); return [W / 2 + dx * k, H / 2 + dy * k]; };
-    S.capA = L(I.att.at); S.capD = L(I.def.at); S.hit = proj(I.hit); S.from = proj(I.from); S.homeA = edge(I.att.at); S.homeD = edge(I.def.at);
+    const L = p => { const q = proj(p); return q && q[0] > 12 && q[1] > 16 && q[0] < W - 12 && q[1] < H - 14 ? q : null; }, edge = p => { // where the way to a far capital leaves the map
+      let q = proj(p); if (!q || I.wide === undefined && dist(p, proj.centre) > proj.half * 1.5) q = proj(toward(proj.centre, p, proj.half * .95)); const dx = q[0] - W / 2, dy = q[1] - H / 2, k = Math.min(1, (W / 2 - 14) / Math.abs(dx || 1), (H / 2 - 14) / Math.abs(dy || 1)); return [W / 2 + dx * k, H / 2 + dy * k]; };
+    S.capA = L(I.att.at); S.capD = L(I.def.at); S.hit = proj(I.hit); S.from = proj(I.from); S.homeA = S.capA || edge(I.att.at); S.homeD = S.capD || edge(I.def.at);
     const md = S.md = mask(I.fd), ma = S.ma = mask(I.fa), targets = []; for (let i = 0; i < md.length; i++) if (md[i]) targets.push(i); S.targets = targets;
-    if (!I.wide && targets.length) this.frontField(S);
+    if (!I.wide && targets.length) this.frontField(S); if (S.F && S.capD) { let m = Infinity; const a = S.capD[0] / g | 0, b = S.capD[1] / g | 0; for (let y = -2; y < 3; y++) for (let q = -2; q < 3; q++) m = Math.min(m, S.F[(b + y) * gw + a + q] ?? Infinity); S.fall = m; }
     // the printed sheet: land, mountains, rivers, lakes, borders, names
     S.base = this.layer(x => {
       x.fillStyle = c.water; x.fillRect(0, 0, W, H); draw(x, d3.geoGraticule().step(I.wide ? [30, 30] : pxkm > 1 ? [1, 1] : pxkm > .4 ? [2, 2] : [5, 5])(), null, c.waterl, .5); x.lineJoin = 'round';
       const land = feat('GeometryCollection'); land.geometries = [...others, I.fa, I.fd].map(f => f.geometry || f); draw(x, land, c.land); draw(x, I.fa, as); draw(x, I.fd, ds);
       if (!I.wide) {
-        const rg = M.ranges.filter(nearRing); if (rg.length) { x.save(); x.beginPath(); path.context(x)(land); x.clip(); x.globalAlpha = .13; draw(x, feat('MultiPolygon', rg.map(z => [z])), c.contour); x.globalAlpha = .8; const mk = mask(feat('MultiPolygon', rg.map(z => [z]))), st = 19; x.strokeStyle = c.contour; x.lineWidth = 1.1; x.beginPath(); for (let Y = 8, k = 0; Y < H; Y += st * .8, k++) for (let X = (k % 2) * st / 2; X < W; X += st) { const u = X + hash(X | 0, k, 5) * 7, v = Y + hash(X | 0, k, 6) * 5, i = (v / g | 0) * gw + (u / g | 0); if (u < W && v < H && mk[i] && hash(X | 0, k, 7) < .72) { const h = 3 + hash(X | 0, k, 8) * 2.6; x.moveTo(u - h, v + h * .8); x.lineTo(u, v - h * .6); x.lineTo(u + h, v + h * .8); } } x.stroke(); x.restore(); }
+        const rg = M.ranges.filter(nearRing); if (rg.length) { S.peaks = true; x.save(); x.beginPath(); path.context(x)(land); x.clip(); x.globalAlpha = .13; draw(x, feat('MultiPolygon', rg.map(z => [z])), c.contour); x.globalAlpha = .8; const mk = mask(feat('MultiPolygon', rg.map(z => [z]))), st = 19; const top = []; for (let Y = 8, k = 0; Y < H; Y += st * .8, k++) for (let X = (k % 2) * st / 2; X < W; X += st) { const u = X + hash(X | 0, k, 5) * 7, v = Y + hash(X | 0, k, 6) * 5, i = (v / g | 0) * gw + (u / g | 0); if (u < W && v < H && mk[i] && hash(X | 0, k, 7) < .72) { const h = 3 + hash(X | 0, k, 8) * 2.6; top.push([u, v, h]); } } peaks(x, c, top); x.restore(); }
         x.lineCap = 'round'; for (const v of M.rivers) if (v.k <= (pxkm > .55 ? 7 : pxkm > .3 ? 6 : 5) && nearRing(v.line)) draw(x, feat('LineString', v.line), null, c.waterl, Math.max(.8, 2.5 - v.k * .24)); for (const z of M.lakes) if (nearRing(z)) draw(x, feat('Polygon', [z]), c.water, c.waterl, .8);
       }
       for (const f of others) draw(x, f, null, c.soft, .6); draw(x, I.fa, null, c.ink, 1.1); draw(x, I.fd, null, c.ink, 1.1); this.names(x, S);
@@ -108,38 +141,48 @@ export class BattleMap {
   }
   /** Country, capital and city names, placed so that they do not cover each other or the front. */
   names(x, S) {
-    const { W, H, c } = this, I = S.I, box = [], hits = (a, b, w, h) => box.some(q => a < q[0] + q[2] && q[0] < a + w && b < q[1] + q[3] && q[1] < b + h), text = (t, X, Y, font, col, halo) => { x.font = font; x.lineJoin = 'round'; x.lineWidth = halo; x.strokeStyle = c.paper; x.globalAlpha = .9; x.strokeText(t, X, Y); x.globalAlpha = 1; x.fillStyle = col; x.fillText(t, X, Y); };
-    const place = (q, name, r, font, h, col, dot) => { x.font = font; const w = x.measureText(name).width; for (const [dx, dy] of [[r + 5, h * .36], [-r - 5 - w, h * .36], [-w / 2, -r - 6], [-w / 2, r + h]]) { const X = q[0] + dx, Y = q[1] + dy; if (X < 5 || X + w > W - 5 || Y - h < 4 || Y > H - 6 || (!S.wide && X < 130 && Y > H - 34) || hits(X - 2, Y - h, w + 4, h + 4)) continue; box.push([X - 2, Y - h, w + 4, h + 4], [q[0] - r - 1, q[1] - r - 1, r * 2 + 2, r * 2 + 2]); dot(); text(name, X, Y, font, col, 3); return true; } return false; };
-    if (S.axes) for (const a of S.axes) box.push([a.a[0] * S.g - 34, a.a[1] * S.g - 34, 68, 68]);
-    for (const [q, n] of [[S.capD, I.def], [S.capA, I.att]]) if (q) { const dot = () => { x.fillStyle = c.paper; x.strokeStyle = c.ink; x.lineWidth = 2; x.beginPath(); x.arc(q[0], q[1], 3.8, 0, TAU); x.fill(); x.stroke(); }; if (!place(q, n.capital, 4, '650 13.5px Archivo, sans-serif', 13, c.ink, dot)) dot(); }
+    const { W, H, c } = this, I = S.I, box = [], hits = (a, b, w, h) => box.some(q => a < q[0] + q[2] && q[0] < a + w && b < q[1] + q[3] && q[1] < b + h), low = this.W > 560 ? 0 : 1; S.caps = []; S.tag = {};
+    const spot = (q, name, r, font, h) => { x.font = font; const w = x.measureText(name).width; for (const [dx, dy] of [[r + 5, h * .36], [-r - 5 - w, h * .36], [-w / 2, -r - 6], [-w / 2, r + h]]) { const X = q[0] + dx, Y = q[1] + dy; if (X < 5 || X + w > W - 5 || Y - h < 4 || Y > H - 6 || (!S.wide && X < 130 && Y > H - 34) || hits(X - 2, Y - h, w + 4, h + 4)) continue; box.push([X - 2, Y - h, w + 4, h + 4], [q[0] - r - 1, q[1] - r - 1, r * 2 + 2, r * 2 + 2]); return [X, Y]; } return null; };
+    for (const [q, n, s] of [[S.capD, I.def, this.defSide], [S.capA, I.att, this.attSide]]) if (q) { const at = spot(q, n.capital, 7, '680 14px Archivo, sans-serif', 14) || [q[0] + 12, q[1] + 5]; S.caps.push({ x: q[0], y: q[1], lx: at[0], ly: at[1], name: n.capital, side: s, own: n === I.def ? 'd' : 'a' }); }
+    if (!S.wide) for (const [q, n, s, at] of [[S.capD, I.def, this.defSide, S.homeD], [S.capA, I.att, this.attSide, S.homeA]]) if (!q) { // the capital lies outside the view: point to it
+      const km = Math.round(dist(I.hit, n.at) / (dist(I.hit, n.at) > 1000 ? 100 : 10)) * (dist(I.hit, n.at) > 1000 ? 100 : 10), name = `${n.capital}, ${km >= 1000 ? `${Math.floor(km / 1000)},${String(km % 1000).padStart(3, '0')}` : km} km`, a = Math.atan2(at[1] - H / 2, at[0] - W / 2); x.font = '680 13px Archivo, sans-serif'; const w = x.measureText(name).width, X = clamp(at[0] - Math.cos(a) * 16, 6 + w / 2 + 14, W - 6 - w / 2 - 14), Y = clamp(at[1] - Math.sin(a) * 14, 20, H - 40); box.push([X - w / 2 - 18, Y - 14, w + 36, 22]); S.caps.push({ far: true, x: X, y: Y, w, a, name, side: s }); }
+    if (S.axes) for (const a of S.axes) box.push([a.a[0] * S.g - 32, a.a[1] * S.g - 32, 64, 64]);
+    const crowd = [S.hit, ...(S.axes || []).map(a => [a.a[0] * S.g, a.a[1] * S.g])], away = (X, Y) => Math.min(...crowd.map(q => Math.hypot(X - q[0], Y - q[1])));
     for (const [m, n, s] of [[S.md, I.def, this.defSide], [S.ma, I.att, this.attSide]]) { // the country name goes where its land is widest and the front is far
-      x.font = '720 16px Archivo, sans-serif'; const w = x.measureText(n.name).width, ok = (X, Y) => X > 0 && Y > 0 && X < W && Y < H && m[(Y / S.g | 0) * S.gw + (X / S.g | 0)]; let best = -1, at = null;
-      for (let Y = 24; Y < H - 12; Y += 11) for (let X = 8 + w / 2; X < W - 8 - w / 2; X += 13) { if (!ok(X, Y - 5) || hits(X - w / 2 - 4, Y - 16, w + 8, 22) || (X - w / 2 < 130 && Y > H - 40)) continue; let v = 0; for (const [a, b] of [[-.5, 0], [.5, 0], [-.25, 0], [.25, 0], [0, -14], [0, 14], [-.5, -14], [.5, -14], [-.5, 14], [.5, 14], [0, -32], [0, 32]]) v += ok(X + a * w, Y - 5 + b) ? 1 : 0; v += Math.min(1.5, Math.hypot(X - S.hit[0], Y - S.hit[1]) / 150) - Math.hypot(X - W / 2, Y - H / 2) / 900; if (v > best) { best = v; at = [X, Y]; } }
-      if (at && best > 3) { box.push([at[0] - w / 2 - 4, at[1] - 16, w + 8, 22]); text(n.name, at[0] - w / 2, at[1], '720 16px Archivo, sans-serif', c[s], 4); } else if (!S.wide && I.r.type !== 'far' && m.some(v => v)) { const h = s === this.attSide ? S.homeA : S.homeD, X = clamp(h[0] - w / 2, 8, W - w - 8), Y = clamp(h[1] + 5, 22, H - 44); if (!hits(X, Y - 14, w, 18)) { box.push([X, Y - 16, w, 22]); text(n.name, X, Y, '720 16px Archivo, sans-serif', c[s], 4); } } }
-    if (S.wide) return; let k = 0; const most = W > 560 ? 9 : 5; for (const q of this.war.map.cities) { if (k >= most) break; if ((q.iso !== I.def.iso && q.iso !== I.att.iso) || q.name === I.def.capital || q.name === I.att.capital) continue; const p = S.P(q.at); if (!p || p[0] < 8 || p[1] < 8 || p[0] > W - 8 || p[1] > H - 8) continue; const dot = () => { x.fillStyle = c.ink; x.beginPath(); x.arc(p[0], p[1], 2.2, 0, TAU); x.fill(); }; if (hits(p[0] - 4, p[1] - 4, 8, 8)) continue; if (place(p, q.name, 2, '500 12px Archivo, sans-serif', 11, c.soft, dot)) k++; }
+      const font = `720 ${low ? 15 : 16.5}px Archivo, sans-serif`; x.font = font; const w = Math.max(x.measureText(n.name).width, 78), ok = (X, Y) => X > 0 && Y > 0 && X < W && Y < H && m[(Y / S.g | 0) * S.gw + (X / S.g | 0)]; let best = -1, at = null;
+      for (let Y = 24; Y < H - 26; Y += 11) for (let X = 8 + w / 2; X < W - 8 - w / 2; X += 13) { if (!ok(X, Y - 5) || hits(X - w / 2 - 4, Y - 16, w + 8, 38) || (X - w / 2 < 130 && Y > H - 54)) continue; let v = 0; for (const [a, b] of [[-.5, 0], [.5, 0], [-.25, 0], [.25, 0], [0, -14], [0, 18], [-.5, -14], [.5, -14], [-.5, 18], [.5, 18], [0, -32], [0, 36]]) v += ok(X + a * w, Y - 5 + b) ? 1 : 0; v += Math.min(2.4, away(X, Y) / 75) - Math.hypot(X - W / 2, Y - H / 2) / 900; if (v > best) { best = v; at = [X, Y]; } }
+      if (S.wide && (!at || best <= 3)) { // a small country on a world map: its name goes next to its capital
+        const h = s === this.attSide ? S.homeA : S.homeD, q = [[0, 28], [0, -30], [w / 2 + 12, 24], [-w / 2 - 12, 24], [w / 2 + 12, -26], [-w / 2 - 12, -26], [w / 2 + 12, 5], [-w / 2 - 12, 5]].map(([a, b]) => [h[0] + a, h[1] + b]).find(([X, Y]) => X - w / 2 > 6 && X + w / 2 < W - 6 && Y > 20 && Y < H - 24 && !hits(X - w / 2 - 2, Y - 14, w + 4, 34)); if (!q) continue; at = q;
+      } else if (!at || best <= 3) { if (!m.some(v => v)) continue; const h = s === this.attSide ? S.homeA : S.homeD; at = [clamp(h[0], w / 2 + 8, W - w / 2 - 8), clamp(h[1] + 30, 24, H - 56)]; if (hits(at[0] - w / 2, at[1] - 14, w, 34)) continue; }
+      box.push([at[0] - w / 2 - 4, at[1] - 16, w + 8, 38]); S.tag[s] = { x: at[0], y: at[1], name: n.name, font };
+    }
+    S.town = { a: [], b: [] }; for (const q of S.caps) if (!q.far) S.town[q.side].push([q.x, q.y], [q.x, q.y]);
+    if (S.wide) return; let k = 0; const most = low ? 4 : 8; for (const q of this.war.map.cities) {
+      if ((q.iso !== I.def.iso && q.iso !== I.att.iso) || q.name === I.def.capital || q.name === I.att.capital) continue; const p = S.P(q.at); if (!p || p[0] < 8 || p[1] < 8 || p[0] > W - 8 || p[1] > H - 8) continue; const s = q.iso === I.def.iso ? this.defSide : this.attSide; if (S.town[s].length < 12) S.town[s].push(p);
+      if (k >= most || hits(p[0] - 4, p[1] - 4, 8, 8)) continue; const at = spot(p, q.name, 2, '500 12px Archivo, sans-serif', 11); if (!at) continue; k++; x.fillStyle = c.ink; x.beginPath(); x.arc(p[0], p[1], 2.2, 0, TAU); x.fill(); this.text(x, q.name, at[0], at[1], '500 12px Archivo, sans-serif', c.soft, 3);
+    }
   }
+  text(x, t, X, Y, font, col, halo, align = 'left') { x.font = font; x.textAlign = align; x.lineJoin = 'round'; x.lineWidth = halo; x.strokeStyle = this.c.paper; const a = x.globalAlpha; x.globalAlpha = a * .92; x.strokeText(t, X, Y); x.globalAlpha = a; x.fillStyle = col; x.fillText(t, X, Y); x.textAlign = 'left'; }
   /** Distance from the border or landing place, measured through the defender’s land, and the axes along which the armies stand. */
   frontField(S) {
     const { I, g, gw, gh, md, ma, targets, pxkm } = S, land = I.r.type === 'land', kmc = g / pxkm, hx = S.hit[0] / g, hy = S.hit[1] / g, near = (i, m, r) => { const x = i % gw, y = i / gw | 0; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const X = x + a, Y = y + b; if (X >= 0 && Y >= 0 && X < gw && Y < gh && m(Y * gw + X)) return true; } return false; };
-    const fw = land ? Math.max(80, I.D * 1.05) / kmc : 52 / g, inside = targets.filter(i => Math.hypot(i % gw - hx, (i / gw | 0) - hy) < fw); let src = inside.filter(i => near(i, land ? j => ma[j] : j => !md[j], land ? 2 : 1)); if (!src.length) src = [targets.reduce((m, i) => { const d = Math.hypot(i % gw - hx, (i / gw | 0) - hy); return d < m[0] ? [d, i] : m; }, [Infinity, targets[0]])[1]];
+    const fw = land ? Math.max(80, I.D * 1.05) / kmc : clamp(this.most * 7, 52, 130) * this.z / g, inside = targets.filter(i => Math.hypot(i % gw - hx, (i / gw | 0) - hy) < fw); let src = inside.filter(i => near(i, land ? j => ma[j] : j => !md[j], land ? 2 : 1)); if (!src.length) src = [targets.reduce((m, i) => { const d = Math.hypot(i % gw - hx, (i / gw | 0) - hy); return d < m[0] ? [d, i] : m; }, [Infinity, targets[0]])[1]];
     const F = new Float32Array(gw * gh).fill(Infinity), Q = [[]], step = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]]; for (const i of src) { F[i] = 0; Q[0].push(i); }
     for (let b = 0; b < Q.length; b++) for (const i of Q[b] || []) { if (F[i] < b * .5 - .51) continue; const x = i % gw, y = i / gw | 0; for (const [dx, dy, k] of step) { const X = x + dx, Y = y + dy, j = Y * gw + X; if (X < 0 || Y < 0 || X >= gw || Y >= gh || !md[j]) continue; const d = F[i] + k; if (d < F[j] - 1e-4) { F[j] = d; const q = Math.floor(d * 2); (Q[q] ||= []).push(j); } } }
     const n = noise(this.seed), s = 1 / Math.max(5, I.D * .28 / kmc); for (let i = 0; i < F.length; i++) if (F[i] < Infinity) F[i] = F[i] * kmc * (1 + .34 * n((i % gw) * s, (i / gw | 0) * s)); S.F = F;
-    const dir = Math.atan2(S.homeD[1] / g - hy, S.homeD[0] / g - hx) || 0, px = -Math.sin(dir), py = Math.cos(dir), inView = src.filter(i => { const x = i % gw * g, y = (i / gw | 0) * g; return x > 34 && y > 34 && x < this.W - 34 && y < this.H - 40; }), pr = (inView.length > 5 ? inView : src).map(i => [(i % gw - hx) * px + ((i / gw | 0) - hy) * py, i]).sort((a, b) => a[0] - b[0]), K = targets.length < 90 ? 1 : land ? this.W > 560 ? 4 : 3 : 3, wide = pr.at(-1)[0] - pr[0][0], gapc = land ? clamp(wide / K, 38 / g, 110 / g) : 38 / g, mid = land ? pr[pr.length >> 1][0] : 0; S.dir = [Math.cos(dir), Math.sin(dir)]; S.across = [px, py];
-    S.axes = Array.from({ length: K }, (_, k) => { const o = mid + (k - (K - 1) / 2) * gapc, [t, i] = pr.reduce((m, q) => Math.abs(q[0] - o) < Math.abs(m[0] - o) ? q : m), miss = o - t; return { a: [i % gw + .5 + px * miss, (i / gw | 0) + .5 + py * miss], o: o + hx * px + hy * py }; }); S.len = 0;
+    const dir = Math.atan2(S.homeD[1] / g - hy, S.homeD[0] / g - hx) || 0, px = -Math.sin(dir), py = Math.cos(dir), inView = src.filter(i => { const x = i % gw * g, y = (i / gw | 0) * g; return x > 34 && y > 34 && x < this.W - 34 && y < this.H - 40; }), pr = (inView.length > 5 ? inView : src).map(i => [(i % gw - hx) * px + ((i / gw | 0) - hy) * py, i]).sort((a, b) => a[0] - b[0]), span = pr.at(-1)[0] - pr[0][0], K = targets.length < 90 ? 1 : clamp(land ? Math.floor(span * g / (30 * this.z)) + 1 : 9, 1, clamp(Math.round(this.most / 2.6), 3, 9)), gapc = land ? clamp(span / K, 28 * this.z / g, 84 / g) : 28 * this.z / g, mid = land ? pr[pr.length >> 1][0] : 0; S.dir = [Math.cos(dir), Math.sin(dir)]; S.across = [px, py];
+    S.axes = Array.from({ length: K }, (_, k) => { const o = mid + (k - (K - 1) / 2) * gapc, [t, i] = pr.reduce((m, q) => Math.abs(q[0] - o) < Math.abs(m[0] - o) ? q : m), miss = o - t; return { a: [i % gw + .5 + px * miss, (i / gw | 0) + .5 + py * miss], o: o + hx * px + hy * py }; });
   }
-  /** Where the units stand: on the front, spread out along it and facing across it. */
-  stand(S, x, t) {
-    if (S.pos && t === S.at) return S.pos; const { F, gw, gh, g, md, ma, axes, across } = S, kmc = g / S.pxkm, lo = x - .6 * kmc, hi = x + 1.7 * kmc, cand = [], m = 32 / g, val = (X, Y, f) => { if (X < 0 || Y < 0 || X >= gw || Y >= gh) return f; const i = Y * gw + X; return md[i] && F[i] < Infinity ? F[i] : ma[i] ? -4 * kmc : f; };
+  /** Columns of units: points on the front, spread out along it, with the direction across it. */
+  columns(S, x) {
+    if (S.cols && Math.abs(x - S.colx) * S.pxkm < .6) return S.cols; const { F, gw, gh, g, md, ma, axes, across } = S, z = this.z, kmc = g / S.pxkm, lo = x - .6 * kmc, hi = x + 1.7 * kmc, cand = [], m = 26 / g, val = (X, Y, f) => { if (X < 0 || Y < 0 || X >= gw || Y >= gh) return f; const i = Y * gw + X; return md[i] && F[i] < Infinity ? F[i] : ma[i] ? -4 * kmc : f; };
     for (let i = 0; i < F.length; i++) if (F[i] >= lo && F[i] < hi) { const X = i % gw, Y = i / gw | 0; if (X > m && Y > m && X < gw - m && Y < gh - m - 2) cand.push([X, Y, X * across[0] + Y * across[1], F[i]]); }
-    const old = S.pos, near = old && t > S.at && t - S.at < 1.2, used = [], out = []; for (const k of axes.map((_, k) => k).sort((p, q) => Math.abs(p - (axes.length - 1) / 2) - Math.abs(q - (axes.length - 1) / 2))) {
-      const ax = axes[k], ref = near ? old[k] : null; let best = Infinity, b = null; for (const q of cand) { let c = Math.abs(q[2] - ax.o) + .15 * Math.hypot(q[0] - ax.a[0], q[1] - ax.a[1]); if (ref) c += .5 * Math.hypot(q[0] - ref.x / g, q[1] - ref.y / g); if (c >= best) continue; for (const u of used) if (Math.hypot(q[0] - u[0], q[1] - u[1]) * g < 35) { c += 500; break; } if (c < best) { best = c; b = q; } }
-      if (b && best >= 500 && used.length) { out[k] = null; continue; } // the front is too short for one more unit
-      if (!b) { out[k] = old && old[k] ? old[k] : { x: ax.a[0] * g, y: ax.a[1] * g, ux: S.dir[0], uy: S.dir[1] }; used.push([out[k].x / g, out[k].y / g]); continue; } used.push(b);
-      let ux = 0, uy = 0; for (const d of [2, 4, 6]) { ux += (val(b[0] + d, b[1], b[3]) - val(b[0] - d, b[1], b[3])) / d; uy += (val(b[0], b[1] + d, b[3]) - val(b[0], b[1] - d, b[3])) / d; } let l = Math.hypot(ux, uy); if (l < 1e-6) { [ux, uy] = S.dir; l = 1; } let q = { x: (b[0] + .5) * g, y: (b[1] + .5) * g, ux: ux / l, uy: uy / l };
-      if (ref) { const e = .16, h = z => lerp(ref[z], q[z], e), v = Math.hypot(h('ux'), h('uy')) || 1; q = { x: h('x'), y: h('y'), ux: h('ux') / v, uy: h('uy') / v }; } out[k] = q;
+    const old = S.cols, used = [], out = [], mid = (axes.length - 1) / 2, sw = 28 * z / g, sh = 20 * z / g; for (const k of axes.map((_, k) => k).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid))) {
+      const ax = axes[k], ref = old && old[k]; let best = Infinity, b = null; for (const q of cand) { let c = Math.abs(q[2] - ax.o) + .15 * Math.hypot(q[0] - ax.a[0], q[1] - ax.a[1]); if (ref) c += .5 * Math.hypot(q[0] - ref.x / g, q[1] - ref.y / g); if (c >= best) continue; for (const u of used) if (Math.abs(q[0] - u[0]) < sw && Math.abs(q[1] - u[1]) < sh) { c += 500; break; } if (c < best) { best = c; b = q; } }
+      if (b && best >= 500) { out[k] = null; continue; } if (!b) { if (!used.length) { out[k] = ref || { x: ax.a[0] * g, y: ax.a[1] * g, ux: S.dir[0], uy: S.dir[1] }; used.push([out[k].x / g, out[k].y / g]); } else out[k] = null; continue; } used.push(b);
+      let ux = 0, uy = 0; for (const d of [2, 4, 6]) { ux += (val(b[0] + d, b[1], b[3]) - val(b[0] - d, b[1], b[3])) / d; uy += (val(b[0], b[1] + d, b[3]) - val(b[0], b[1] - d, b[3])) / d; } const l = Math.hypot(ux, uy); out[k] = { x: (b[0] + .5) * g, y: (b[1] + .5) * g, ux: l < 1e-6 ? S.dir[0] : ux / l, uy: l < 1e-6 ? S.dir[1] : uy / l };
     }
-    S.at = t; return (S.pos = out);
+    S.colx = x; return (S.cols = out);
   }
 
   // ---------- mock battlefields ----------
@@ -168,74 +211,108 @@ export class BattleMap {
     }); return S;
   }
 
-  // ---------- missiles and aircraft, planned once so that a replay looks the same ----------
-  planArcs() {
-    const w = this.war, out = [], real = this.scenes[0].kind === 'real'; if (w.field === 'sea') { w.trace.forEach((t, i) => { for (const s of ['a', 'b']) { const p = s === 'a' ? t.sx / t.sx0 : t.sy / t.sy0, n = Math.round(1 + 3 * p); for (let k = 0; k < n; k++) out.push({ w: i + hash(i, k, s === 'a' ? 5 : 9), d: 1.1, s, k: hash(i, k + 7, 3), m: hash(i, k + 17, 4), leak: hash(i, k, 77) < .45, fly: false }); } }); return out; }
-    w.trace.forEach((t, i) => { for (const s of ['a', 'b']) { const v = t[s], u = v.use || 0, side = real ? (s === 'a' ? this.attSide : this.defSide) : s, n = Math.min(4, Math.round(Math.log2(1 + u / 5))), leak = u > 0 ? v.hit / u : 0; for (let k = 0; k < n; k++) out.push({ w: i + (k + hash(i, k, s === 'a' ? 31 : 37)) / n, d: 1.5, s: side, by: s, k: hash(i, k + 50, 3), m: hash(i, k + 60, 4), leak: hash(i, k + 70, s === 'a' ? 5 : 6) < leak, fly: false }); const f = Math.min(3, Math.round(Math.log2(1 + v.A * (real && s === 'a' ? w.reach.air : 1) / 60))); for (let k = 0; k < f; k++) if (hash(i, k + 80, s === 'a' ? 1 : 2) < .75) out.push({ w: i + hash(i, k + 90, s === 'a' ? 1 : 2), d: 2, s: side, by: s, k: hash(i, k + 100, 3), m: hash(i, k + 110, 4), leak: true, fly: true, deep: .35 + .6 * v.sup }); } }); return out;
+  // ---------- strikes and flights, planned once so that a replay looks the same ----------
+  plan(S) {
+    const T = this.war.trace, n = T.length, u = this.beat, K = S.per = this.W > 560 ? 44 : 28, sea = S.kind === 'sea'; S.marks = { a: [], b: [] }; S.arcs = []; S.crash = [];
+    if (S.kind === 'real') { const p = q => [clamp(q[0], 24, this.W - 24), clamp(q[1], 30, this.H - 46)]; S.air = { [this.attSide]: p(S.homeA), [this.defSide]: p(S.homeD) }; if (S.I.r.type !== 'land' && S.I.r.navy > .02) S.air[this.attSide] = null; } else S.air = { a: [this.W * .05 + 14, this.H * .5], b: [this.W * .95 - 14, this.H * .5] };
+    for (const v of ['a', 'b']) {
+      const q = this.row(v), s = v === 'a' ? 'b' : 'a', e = this.row(s); let c = 0;
+      if (sea) { T.forEach((t, i) => { const p = s === 'a' ? t.sx / t.sx0 : t.sy / t.sy0, k = Math.round(1 + 2 * p); for (let j = 0; j < k; j++) { const at = i + hash(i, j, s === 'a' ? 5 : 9); S.arcs.push({ s, t0: at, t1: at + 1.1, a: hash(i, j + 7, 3), b: hash(i, j + 17, 4), hit: hash(i, j, 77) < .45 }); } }); continue; }
+      for (let i = 0; i < n; i++) { const now = T[i][q].blows * K, was = i ? T[i - 1][q].blows * K : 0; while (c + .5 <= now && c < 180) { const at = i + clamp((c + .5 - was) / Math.max(1e-6, now - was), 0, 1), p = this.aim(S, v, c); if (p) { S.marks[v].push({ w: at, x: p[0], y: p[1], r: (5.5 + 4.5 * hash(c, 3, 8)) * (S.wide ? .55 : this.z), j: c }); S.arcs.push({ s, t0: at - 1.3 * u, t1: at, to: p, a: hash(c, 21, 3), b: hash(c, 22, 4), hit: true }); } c++; } }
+      for (let i = 0; i < n; i += u) { const r = T[Math.min(n - 1, Math.floor(i))][e], lost = Math.max(0, (r.use || 0) - (r.hit || 0)), k = Math.min(2, Math.round(Math.log2(1 + lost / 6))); for (let j = 0; j < k; j++) { const h = 500 + Math.round(i / u) * 5 + j, p = this.aim(S, v, h); if (p) S.arcs.push({ s, t0: i + hash(h, 1, 3) * u, t1: i + (hash(h, 1, 3) + 1.2) * u, to: p, a: hash(h, 21, 3), b: hash(h, 22, 4), hit: false }); } }
+    }
+    for (const s of ['a', 'b']) { let was = this.n(s, 'air', 0); for (let i = 1; i <= n; i++) { const now = this.n(s, 'air', i); for (let k = Math.floor(was - .5); k >= 0 && k + .5 > now; k--) S.crash.push({ s, t: i - hash(i, k, 6), h: i * 7 + k }); if (now < was) was = now; } }
+  }
+  /** A place that a strike hits: mostly near towns, some of it behind the front. Null when that side has no land in view. */
+  aim(S, v, j) {
+    const { W, H } = this, r = k => hash(j, k, v === 'a' ? 41 : 43); if (S.kind === 'land') { const d = .1 + .36 * r(1), y = H * (.08 + .84 * r(2)); return [v === 'a' ? W * (.5 - d) - 10 : W * (.5 + d) + 10, y]; }
+    const m = v === this.defSide ? S.md : S.ma, g = S.g, ok = (x, y) => x > 6 && y > 6 && x < W - 6 && y < H - 6 && m[(y / g | 0) * S.gw + (x / g | 0)], town = S.town[v];
+    for (let i = 0; i < 9; i++) { let x, y; const p = r(10 + i * 4), a = r(11 + i * 4) * TAU, d = Math.sqrt(r(12 + i * 4)); if (town.length && p < .62) { const q = town[Math.floor(r(13 + i * 4) * town.length)]; x = q[0] + Math.cos(a) * d * (S.wide ? 14 : 34 * this.z); y = q[1] + Math.sin(a) * d * (S.wide ? 10 : 30 * this.z); } else if (S.axes && p < .8) { const q = S.axes[Math.floor(r(13 + i * 4) * S.axes.length)]; x = q.a[0] * g + Math.cos(a) * d * 95 * this.z; y = q.a[1] * g + Math.sin(a) * d * 95 * this.z; } else { x = 8 + r(11 + i * 4) * (W - 16); y = 8 + r(12 + i * 4) * (H - 16); } if (ok(x, y)) return [x, y]; }
+    if (v === this.defSide && S.targets.length) { const i = S.targets[Math.floor(r(3) * S.targets.length)]; return [(i % S.gw + .5) * g, ((i / S.gw | 0) + .5) * g]; } return null;
   }
 
   // ---------- one frame ----------
   render(week) {
-    if (!this.war) return; if (this.size()) { const w = this.war; this.load(w); }
-    const { ctx, W, H, dpr, c } = this, T = this.war.trace, n = T.length, t = clamp(week, 0, n), i = Math.min(n - 1, Math.floor(t)), f = t >= n ? 1 : t - i, now = T[i], before = T[i - 1], x = lerp(before ? before.x || 0 : 0, now.x || 0, ease(f)); this.week = week;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1;
-    let S = this.scenes[0], landed = now.landed || (this.war.end.how === 'thrown' && i >= n - 1); if (this.scenes[1] && landed) S = this.scenes[1];
-    ctx.drawImage(S.base, 0, 0, W, H);
-    if (S.kind === 'land') this.drawLand(S, x, now, t); else if (S.kind === 'sea') this.drawSea(S, i, f, t); else this.drawReal(S, x, now, t, landed);
-    this.drawScale(S);
+    if (!this.war) return; if (this.size()) this.load(this.war);
+    const { ctx, W, H, dpr } = this, T = this.war.trace, n = T.length, t = clamp(week, 0, n), i = Math.min(n - 1, Math.floor(t)), f = t >= n ? 1 : t - i, now = T[i], before = T[i - 1], x = lerp(before ? before.x || 0 : 0, now.x || 0, ease(f)); this.week = week;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; const landed = now.landed || (this.war.end.how === 'thrown' && i >= n - 1), S = this.scenes[1] && landed ? this.scenes[1] : this.scenes[0];
+    const last = this.last, jump = !last || last.S !== S || t < last.t || t - last.t > 1.5 * this.beat; this.last = { S, t }; ctx.drawImage(S.base, 0, 0, W, H);
+    if (S.kind === 'land') this.drawLand(S, x, t, jump); else if (S.kind === 'sea') this.drawSea(S, t); else this.drawReal(S, x, now, t, landed, jump); this.labels(S, Math.max(0, x), i); this.drawScale(S);
   }
-  drawLand(S, x, now, t) {
-    const { ctx, W, H, c } = this, X = y => W / 2 + (x + S.n(y * .016, 3) * 14 + S.n(y * .05, t * .12) * 4) * S.pk, line = () => { for (let y = -4; y <= H + 4; y += 6) y < 0 ? ctx.moveTo(X(y), y) : ctx.lineTo(X(y), y); };
-    ctx.globalAlpha = .13; ctx.fillStyle = c.a; ctx.beginPath(); line(); ctx.lineTo(0, H + 4); ctx.lineTo(0, -4); ctx.fill(); ctx.fillStyle = c.b; ctx.beginPath(); line(); ctx.lineTo(W, H + 4); ctx.lineTo(W, -4); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = c.paper; ctx.lineWidth = 6; ctx.beginPath(); line(); ctx.stroke(); ctx.strokeStyle = c.ink; ctx.lineWidth = 2.6; ctx.beginPath(); line(); ctx.stroke();
-    this.drawArcs(t, a => { const L = a.s === 'a', y0 = H * (.12 + .76 * a.k), y1 = H * (.1 + .8 * a.m), dp = a.fly ? a.deep * .34 : .12 + a.k * .26; return [[L ? W * .05 : W * .95, y0], [X(y1) + (L ? 1 : -1) * W * dp, y1]]; });
-    const rows = 4; for (let k = 0; k < rows; k++) { const y = H * (k + .5) / rows + 4, fx = X(y); this.unit(fx - 27, y, 'a', ['arm', 'inf', 'inf', 'arm'][k], 1 - now.a.strain); this.unit(fx + 27, y, 'b', ['inf', 'arm', 'inf', 'arm'][k], 1 - now.b.strain); }
-    for (const k of [.28, .72]) { this.unit(X(H * k) - 74, H * k, 'a', 'art', now.a.m); this.unit(X(H * k) + 74, H * k, 'b', 'art', now.b.m); }
+  drawLand(S, x, t, jump) {
+    const { ctx, W, H, c } = this, X = y => W / 2 + (x + S.n(y * .016, 3) * 14 + S.n(y * .05, t / this.beat * .12) * 4) * S.pk, line = () => { for (let y = -4; y <= H + 4; y += 6) y < 0 ? ctx.moveTo(X(y), y) : ctx.lineTo(X(y), y); };
+    ctx.globalAlpha = .13; ctx.fillStyle = c.a; ctx.beginPath(); line(); ctx.lineTo(0, H + 4); ctx.lineTo(0, -4); ctx.fill(); ctx.fillStyle = c.b; ctx.beginPath(); line(); ctx.lineTo(W, H + 4); ctx.lineTo(W, -4); ctx.fill(); ctx.globalAlpha = 1; this.scars(S, t); frontLine(ctx, c, line);
+    const K = clamp(Math.round(this.most / 2.4), 3, Math.floor((H - 70) / (24 * this.z))), cols = Array.from({ length: K }, (_, k) => { const y = 40 + (H - 84) * (k + .5) / K; return { x: X(y), y, ux: 1, uy: 0 }; }); S.X = X;
+    this.troops(S, cols, 'a', -1, t, jump, [-20, H / 2]); this.troops(S, cols, 'b', 1, t, jump, [W + 20, H / 2]); this.settle(S, jump); this.missiles(S, t); this.planes(S, t);
   }
-  drawSea(S, i, f, t) {
-    const { ctx, W, H, c } = this, T = this.war.trace, p = (k, k0) => { const a = i ? T[i - 1][k] : T[0][k0], b = T[i][k]; return lerp(a, b, f) / T[0][k0]; }, pa = p('sx', 'sx0'), pb = p('sy', 'sy0'), N = 9, ship = (k, s) => { const L = s === 'a', col = k % 3, row = (k / 3) | 0, bob = Math.sin(t * 1.6 + k * 2) * 2.2, adv = Math.min(1, t / 3) * W * .045; return [(L ? W * (.2 + col * .062) + adv : W * (.8 - col * .062) - adv) + (row % 2 ? 9 : 0), H * (.2 + row * .29) + col * 9 + bob]; };
-    this.drawArcs(t, a => { const from = ship(Math.floor(a.k * N), a.s), to = ship(Math.floor(a.m * N), a.s === 'a' ? 'b' : 'a'); return [from, to]; });
-    for (const s of ['a', 'b']) { const v = (s === 'a' ? pa : pb) * N; for (let k = 0; k < N; k++) { const q = clamp(v - k, 0, 1), [X, Y] = ship(k, s); this.ship(X, Y, s, q); } }
+  drawSea(S, t) {
+    const { W, H, ctx, c } = this, most = { a: Math.max(1, Math.ceil(this.n('a', 'sea', 0))), b: Math.max(1, Math.ceil(this.n('b', 'sea', 0))) }, b = t / this.beat; S.at = (k, s) => { const L = s === 'a', rows = Math.max(3, Math.ceil(most[s] / 3)), row = k % rows, col = k / rows | 0, adv = Math.min(1, t / 3) * W * .045; return [(L ? W * (.33 - col * .068) + adv : W * (.67 + col * .068) - adv) + (row % 2 ? 9 : 0), H * (.17 + .66 * (row + .5) / rows) + col * 9 + Math.sin(b * 1.6 + k * 2) * 2.2]; };
+    this.missiles(S, t); for (const s of ['a', 'b']) for (let k = 0; k < most[s]; k++) { const [X, Y] = S.at(k, s); ship(ctx, c, X, Y, s, clamp(this.n(s, 'sea', t) - k, 0, 1), this.W > 560 ? 1.15 : .95); } this.planes(S, t);
   }
-  drawReal(S, x, now, t, landed) {
-    const { ctx, W, H, c } = this, I = S.I, at = this.attSide, de = this.defSide;
-    if (!S.wide && landed && S.F && x > 0) {
+  drawReal(S, x, now, t, landed, jump) {
+    const { ctx, c, W, H } = this, I = S.I, at = this.attSide, de = this.defSide, sea = I.r.type !== 'land', on = !S.wide && (!sea || landed);
+    if (on && S.F && x > 0) {
       if (!S.ov) { S.ov = document.createElement('canvas'); S.ov.width = S.gw; S.ov.height = S.gh; S.ox = S.ov.getContext('2d'); S.im = S.ox.createImageData(S.gw, S.gh); const z = document.createElement('canvas').getContext('2d'); z.fillStyle = c[at]; z.fillRect(0, 0, 1, 1); S.rgb = z.getImageData(0, 0, 1, 1).data; }
-      const d = S.im.data, F = S.F; for (let i = 0; i < F.length; i++) { const v = clamp((x - F[i]) * S.pxkm / S.g + .5, 0, 1) * 118; d[i * 4] = S.rgb[0]; d[i * 4 + 1] = S.rgb[1]; d[i * 4 + 2] = S.rgb[2]; d[i * 4 + 3] = v; } S.ox.putImageData(S.im, 0, 0);
+      const d = S.im.data, F = S.F; for (let i = 0; i < F.length; i++) { d[i * 4] = S.rgb[0]; d[i * 4 + 1] = S.rgb[1]; d[i * 4 + 2] = S.rgb[2]; d[i * 4 + 3] = clamp((x - F[i]) * S.pxkm / S.g + .5, 0, 1) * 118; } S.ox.putImageData(S.im, 0, 0);
       ctx.save(); S.clip(ctx); ctx.imageSmoothingEnabled = true; ctx.drawImage(S.ov, 0, 0, S.gw * S.g, S.gh * S.g); ctx.restore();
-      ctx.lineCap = 'round'; ctx.strokeStyle = c.paper; ctx.lineWidth = 6; ctx.beginPath(); contour(F, S.gw, S.gh, x, ctx, S.g); ctx.stroke(); ctx.strokeStyle = c.ink; ctx.lineWidth = 2.6; ctx.beginPath(); contour(F, S.gw, S.gh, x, ctx, S.g); ctx.stroke();
     }
-    const sea = I.r.type !== 'land'; if (sea && (I.r.navy > .02 || !S.wide)) this.route(S, now, t);
-    this.drawArcs(t, a => { const mine = a.s === at, tg = S.targets, q = tg.length ? tg[Math.floor(a.k * tg.length)] : 0, target = tg.length ? [(q % S.gw + .5) * S.g, ((q / S.gw | 0) + .5) * S.g] : S.homeD, base = S.wide ? [S.homeA[0] + (a.m - .5) * 30, S.homeA[1] + (a.k - .5) * 24] : [lerp(S.from[0], S.homeA[0], .3 + .5 * a.m), lerp(S.from[1], S.homeA[1], .3 + .5 * a.m) + (a.k - .5) * 40], home = S.capD || S.homeD; return mine ? [base, target] : [[lerp(home[0], S.hit[0], a.m * .4), lerp(home[1], S.hit[1], a.m * .4)], S.wide ? base : [lerp(S.hit[0], base[0], .3 + .8 * a.k), lerp(S.hit[1], base[1], .3 + .8 * a.k)]]; });
-    if (!S.wide && S.axes) this.stand(S, Math.max(0, x), t).forEach((u, k) => {
-      if (!u) return; const { x: X, y: Y, ux, uy } = u, kind = ['inf', 'arm', 'arm', 'inf'][k], off = 21;
-      if (!sea || landed) this.unit(X - ux * off, Y - uy * off, at, kind, 1 - now.a.strain); this.unit(X + ux * off, Y + uy * off, de, ['arm', 'inf', 'inf', 'arm'][k], 1 - now.b.strain);
-    });
+    this.scars(S, t); if (on && S.F) frontLine(ctx, c, () => contour(S.F, S.gw, S.gh, Math.max(x, 1.5 * S.g / S.pxkm), ctx, S.g)); if (sea && (I.r.navy > .02 || !S.wide)) this.fleet(S, now, t);
+    if (!S.wide && S.axes) { const cols = this.columns(S, Math.max(0, x)); if (on) this.troops(S, cols, at, -1, t, jump, sea ? S.ships || S.from : S.homeA); this.troops(S, cols, de, 1, t, jump, S.homeD); this.settle(S, jump); } this.missiles(S, t); this.planes(S, t);
   }
-  route(S, now, t) {
-    const { ctx, c } = this, I = S.I, at = this.attSide, de = this.defSide, a = clamp((now.sx || 0) / (now.sx0 || 1), 0, 1), b = clamp((now.sy || 0) / (now.sy0 || 1), 0, 1), total = S.len ||= length(I.path); if (I.r.navy <= .02 && I.r.type === 'far') return;
+  /** Moves each symbol towards its place in the rows behind the front. New symbols walk up from the rear, lost ones fade. */
+  troops(S, cols, s, sign, t, jump, rear) {
+    const z = this.z, list = (S.sym ||= {})[s] ||= this.slots[s].map(q => ({ ...q, on: false, x: 0, y: 0 })), mid = (cols.length - 1) / 2, use = cols.map((q, k) => [q, k]).filter(q => q[0]).sort((p, q) => Math.abs(p[1] - mid) - Math.abs(q[1] - mid)).map(q => q[0]), count = {}; let j = 0;
+    for (const u of list) {
+      const a = clamp((count[u.k] ??= this.n(s, u.k, t)) - u.i, 0, 1); u.a = a > 0 ? .34 + .66 * a : 0; if (!a) { u.on = false; continue; } const q = use[j % use.length], r = j / use.length | 0, gap = lerp(20.5, 29, Math.abs(q.ux)) * z, d = sign * (lerp(14, 19, Math.abs(q.ux)) * z + r * gap), X = q.x + q.ux * d, Y = q.y + q.uy * d; j++;
+      if (!u.on) { u.on = true; if (jump) { u.x = X; u.y = Y; } else { u.x = clamp(rear[0], 14, this.W - 14) + (hash(u.i, 5, 2) - .5) * 30; u.y = clamp(rear[1], 14, this.H - 24) + (hash(u.i, 6, 2) - .5) * 20; } } else if (jump) { u.x = X; u.y = Y; } else { u.x += (X - u.x) * .09; u.y += (Y - u.y) * .09; }
+    }
+  }
+  /** Pushes overlapping symbols apart and draws them. */
+  settle(S, jump) {
+    const { ctx, c, W, H, z } = this, all = ['a', 'b'].flatMap(s => (S.sym?.[s] || []).filter(u => u.on).map(u => (u.s = s, u))), sw = 28 * z, sh = 19.5 * z;
+    for (let k = 0; k < (jump ? 40 : 4); k++) { for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const p = all[i], q = all[j], dx = q.x - p.x, dy = q.y - p.y, ox = sw - Math.abs(dx), oy = sh - Math.abs(dy); if (ox <= 0 || oy <= 0) continue; if (ox / sw < oy / sh) { const m = ox * .27 * (dx < 0 ? -1 : 1); p.x -= m; q.x += m; } else { const m = oy * .27 * (dy < 0 ? -1 : 1); p.y -= m; q.y += m; } } for (const u of all) { u.x = clamp(u.x, 15 * z + 1, W - 15 * z - 1); u.y = clamp(u.y, 11, H - 12); } }
+    for (const u of all) unit(ctx, c, u.x, u.y, u.s, u.k, u.a, z);
+  }
+  /** Damage that strikes have left. Repaired places fade to a faint trace. */
+  scars(S, t) {
+    const T = this.war.trace, i = Math.min(T.length - 1, Math.floor(t)), f = clamp(t - i, 0, 1), { ctx, c } = this; for (const s of ['a', 'b']) { const q = this.row(s), g = k => lerp(i ? T[i - 1][q][k] : 0, T[i][q][k], f), mended = (g('blows') - g('hurt')) * S.per; for (const m of S.marks[s]) if (t >= m.w) burn(ctx, c, m.x, m.y, m.r, (t - m.w) / (this.beat * 1.6), m.j < mended ? .2 : 1, m.j); }
+  }
+  missiles(S, t) {
+    const { ctx, c } = this; for (const a of S.arcs) {
+      if (t < a.t0 || t > a.t1 + this.beat) continue; let from, to = a.to; if (S.kind === 'sea') { const o = a.s === 'a' ? 'b' : 'a', k = s => Math.max(1, Math.ceil(this.n(s, 'sea', t))); from = S.at(Math.floor(a.a * k(a.s)), a.s); to = S.at(Math.floor(a.b * k(o)), o); } else { const h = S.air[a.s] || S.ships || S.from; from = [h[0] + (a.a - .5) * 60, h[1] + (a.b - .5) * 44]; }
+      const u = clamp((t - a.t0) / (a.t1 - a.t0), 0, 1), stop = a.hit ? 1 : .5 + .3 * a.b, L = Math.hypot(to[0] - from[0], to[1] - from[1]), lift = Math.min(70, L * .28), P = q => [lerp(from[0], to[0], q), lerp(from[1], to[1], q) - lift * 4 * q * (1 - q)], after = (t - a.t1) / this.beat;
+      if (u < 1) { const q = Math.min(stop, u * stop * 1.02), tail = Math.max(0, q - .2); ctx.lineCap = 'round'; for (const [w, col, al] of [[3.6, c.paper, .7], [1.9, c[a.s], .95]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.globalAlpha = al; ctx.beginPath(); for (let k = 0; k <= 6; k++) { const [X, Y] = P(lerp(tail, q, k / 6)); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); } ctx.globalAlpha = 1; } else if (!a.hit) { const [X, Y] = P(stop); cross(ctx, c, X, Y, clamp(1 - after, 0, 1), 4); } else if (S.kind === 'sea') burn(ctx, c, to[0], to[1], 8, clamp(after, 0, .99), 1 - clamp(after, 0, 1), 3);
+    }
+  }
+  /** Aircraft fly loops between their base and a target. Their number follows the air force that is left. */
+  planes(S, t) {
+    const { ctx, c, W, H } = this, T = this.war.trace, now = T[Math.min(T.length - 1, Math.floor(t))], b = t / this.beat, z = (S.wide ? .8 : .95) * (W > 560 ? 1 : .88); if (S.kind === 'sea' && !S.at) return;
+    for (const s of ['a', 'b']) {
+      const n = this.n(s, 'air', t), o = s === 'a' ? 'b' : 'a', base = S.air[s] || S.ships || S.from, sup = S.kind === 'sea' ? .3 : now[this.row(s)].sup, side = s === 'a' ? 3 : 8;
+      for (let i = 0; i < Math.ceil(n); i++) {
+        const ph = b / (4.6 + 2 * hash(i, 1, side)) + hash(i, 2, side), k = Math.floor(ph), f = Math.min(1, (ph - k) / .94), x0 = clamp(base[0] + (i % 3 - 1) * 15, 12, W - 12), y0 = clamp(base[1] + ((i / 3 | 0) - .5) * 15, 14, H - 22); let to;
+        if (S.kind === 'sea') to = S.at(Math.floor(hash(i, k, side) * Math.max(1, Math.ceil(this.n(o, 'sea', t)))), o); else if (sup > .5 || !S.cols) to = this.aim(S, o, 900 + i * 31 + k * 7); else { const q = S.cols.filter(Boolean), p = q[Math.floor(hash(i, k, side) * q.length)]; to = p && [p.x + (hash(i, k, 71) - .5) * 60, p.y + (hash(i, k, 72) - .5) * 60]; } if (S.kind === 'land' && sup <= .5) { const y = H * (.12 + .76 * hash(i, k, side)); to = [S.X(y) + (s === 'a' ? 26 : -26), y]; } if (!to) to = [W / 2, H / 2];
+        const w = TAU * f, dx = to[0] - x0, dy = to[1] - y0, L = Math.hypot(dx, dy) || 1, h = clamp(L * .12, 8, 26) * (hash(i, 4, side) < .5 ? -1 : 1), q = (1 - Math.cos(w)) / 2, v = Math.sin(w) * h, X = x0 + dx * q - dy / L * v, Y = y0 + dy * q + dx / L * v, ax = dx * Math.sin(w) / 2 - dy / L * Math.cos(w) * h, ay = dy * Math.sin(w) / 2 + dx / L * Math.cos(w) * h; plane(ctx, c, X, Y, Math.atan2(ay, ax), s, .4 + .6 * clamp(n - i, 0, 1), z);
+      }
+    }
+    for (const q of S.crash) { const u = (t - q.t) / (this.beat * 1.8); if (u < 0 || u > 1 || S.kind === 'sea') continue; const p = this.aim(S, q.s === 'a' ? 'b' : 'a', 3000 + q.h); if (!p) continue; const Y = p[1] - 16 + 16 * u; ctx.strokeStyle = c.soft; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.globalAlpha = .5 * (1 - u); ctx.beginPath(); ctx.moveTo(p[0] - 14, p[1] - 28); ctx.quadraticCurveTo(p[0] - 5, p[1] - 20, p[0], Y); ctx.stroke(); ctx.globalAlpha = 1; plane(ctx, c, p[0], Y, 1.1, q.s, 1 - u, z); cross(ctx, c, p[0], Y, 1 - u, 5); }
+  }
+  fleet(S, now, t) {
+    const { ctx, c } = this, I = S.I, at = this.attSide, de = this.defSide, total = S.len ||= length(I.path); if (I.r.navy <= .02 && I.r.type === 'far') return;
     if (!S.trail) { S.trail = []; const n = S.wide ? 90 : 60, far = S.wide ? total : Math.min(total, S.I.D * 3 + 400); for (let k = 0; k <= n; k++) { const q = S.P(before(I.path, far * (1 - k / n))); if (q) S.trail.push(q); } }
     ctx.setLineDash([5, 5]); ctx.strokeStyle = c.waterd; ctx.lineWidth = 1.4; ctx.beginPath(); S.trail.forEach(([X, Y], k) => { const p = S.trail[k - 1]; p && Math.hypot(X - p[0], Y - p[1]) < 120 ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); ctx.setLineDash([]);
-    const go = ease(clamp(t / 4, 0, 1)), px = k => k / S.pxkm, view = Math.min(this.W, this.H) * .42, spot = km => S.P(before(I.path, clamp(km, 0, total))) || S.from, P = spot(S.wide ? lerp(total * .9, Math.max(px(95), total * .1), go) : Math.min(total * .62, px(lerp(view, 92, go)))), Q = spot(px(S.wide ? 42 : 36)), an = Math.atan2(Q[1] - P[1], Q[0] - P[0]) || 0, nx = -Math.sin(an), ny = Math.cos(an);
-    for (let k = 0; k < 4; k++) { const o = (k - 1.5) * (S.wide ? 11 + 10 * Math.abs(nx) : 15 + 13 * Math.abs(nx)), z = S.wide ? .78 : 1; this.ship(P[0] + nx * o, P[1] + ny * o, at, clamp(a * 4.4 - k, 0, 1), z); this.ship(Q[0] + nx * o, Q[1] + ny * o, de, clamp(b * 4.4 - k, 0, 1), z); }
+    const go = ease(clamp(t / 4, 0, 1)), px = k => k / S.pxkm, view = Math.min(this.W, this.H) * .42, spot = km => S.P(before(I.path, clamp(km, 0, total))) || S.from, P = spot(S.wide ? lerp(total * .9, Math.max(px(95), total * .1), go) : Math.min(total * .62, px(lerp(view, 92, go)))), Q = spot(px(S.wide ? 42 : 36)), an = Math.atan2(Q[1] - P[1], Q[0] - P[0]) || 0, ux = Math.cos(an), uy = Math.sin(an), z = S.wide ? .78 : this.z; S.ships = P;
+    for (const [s, M, d] of [[at, P, -1], [de, Q, 1]]) { const n = this.n(s, 'sea', t), N = Math.ceil(this.n(s, 'sea', 0)), wide = Math.min(4, N); for (let k = 0; k < N; k++) { const o = (k % 4 - (Math.min(wide, N - (k / 4 | 0) * 4) - 1) / 2) * (15 + 13 * Math.abs(uy)) * z, b = (k / 4 | 0) * (15 + 13 * Math.abs(ux)) * z * d; ship(ctx, c, M[0] - uy * o + ux * b, M[1] + ux * o + uy * b, s, clamp(n - k, 0, 1), z); } }
   }
-  drawArcs(t, ends) {
-    const { ctx, c } = this; for (const a of this.arcs) {
-      if (t < a.w || t > a.w + a.d) continue; const u = (t - a.w) / a.d, e = ends(a); if (!e) continue; const [[x0, y0], [x1, y1]] = e, L = Math.hypot(x1 - x0, y1 - y0), lift = Math.min(70, L * .28), P = q => [lerp(x0, x1, q), lerp(y0, y1, q) - lift * 4 * q * (1 - q)], stop = a.leak ? 1 : .55 + .3 * a.m, col = c[a.s];
-      if (a.fly) { const q = u < .5 ? ease(u * 2) : ease(2 - u * 2), [X, Y] = P(q), [X2, Y2] = P(clamp(q + (u < .5 ? .02 : -.02), 0, 1)); this.plane(X, Y, Math.atan2(Y2 - Y, X2 - X), a.s); continue; }
-      const q = Math.min(stop, u * 1.35), tail = Math.max(0, q - .22); ctx.strokeStyle = col; ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.globalAlpha = .85; ctx.beginPath(); for (let k = 0; k <= 6; k++) { const [X, Y] = P(lerp(tail, q, k / 6)); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } if (q < stop || u * 1.35 < stop + .1) ctx.stroke();
-      if (q >= stop) { const v = clamp((u * 1.35 - stop) / (1.35 - stop), 0, 1), [X, Y] = P(stop); ctx.globalAlpha = 1 - v; if (a.leak) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X, Y, 3 + v * 9, 0, TAU); ctx.fill(); ctx.fillStyle = c.paper; ctx.beginPath(); ctx.arc(X, Y, 1.5 + v * 5, 0, TAU); ctx.fill(); } else { ctx.strokeStyle = c.ink; ctx.lineWidth = 1.6; const r = 4 + v * 2; ctx.beginPath(); ctx.moveTo(X - r, Y - r); ctx.lineTo(X + r, Y + r); ctx.moveTo(X + r, Y - r); ctx.lineTo(X - r, Y + r); ctx.stroke(); } }
-      ctx.globalAlpha = 1;
-    }
+  /** Names, damage and capitals stay readable above everything that moves. */
+  labels(S, x, i) {
+    const { ctx, c, W, H } = this, T = this.war.trace, hurt = s => S.kind === 'sea' ? 0 : T[i][this.row(s)].hurt, note = s => { const v = hurt(s); return this.week > 0 && v >= .01 ? `Damage ${Math.min(100, Math.round(v * 100))}%` : ''; };
+    if (S.kind !== 'real') { for (const [s, n, X, al] of [['a', this.war.A, 14, 'left'], ['b', this.war.B, W - 14, 'right']]) { this.text(ctx, n.name, X, 25, `720 ${W > 560 ? 17 : 15}px Archivo, sans-serif`, c[s], 5, al); const d = note(s); if (d) this.text(ctx, d, X, 43, '620 13px Archivo, sans-serif', c.ink, 4, al); } return; }
+    for (const s of ['a', 'b']) { const q = S.tag[s]; if (!q) continue; this.text(ctx, q.name, q.x, q.y, q.font, c[s], 4.5, 'center'); const d = note(s); if (d) this.text(ctx, d, q.x, q.y + 17, '620 13px Archivo, sans-serif', c.ink, 4, 'center'); }
+    for (const q of S.caps) if (q.far) { const w = q.w / 2 + 8, r = Math.cos(q.a) > 0; this.text(ctx, q.name, q.x + (r ? -6 : 6), q.y + 4.5, '680 13px Archivo, sans-serif', c.ink, 4, 'center'); ctx.save(); ctx.translate(q.x + (r ? w : -w), q.y); ctx.rotate(q.a); ctx.fillStyle = c.ink; ctx.strokeStyle = c.paper; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-4, -5.5); ctx.lineTo(-4, 5.5); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore(); }
+      else { capital(ctx, c, q.x, q.y, q.own === 'd' && !S.wide && S.fall <= x && x > 0 ? this.attSide : null); this.text(ctx, q.name, q.lx, q.ly, '680 14px Archivo, sans-serif', c.ink, 4); }
   }
-  // ---------- symbols ----------
-  unit(x, y, s, kind, strength) {
-    const { ctx, c } = this, v = clamp(strength, 0, 1); x = clamp(x, 16, this.W - 16); y = clamp(y, 15, this.H - 22); ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.globalAlpha = .45 + .55 * Math.min(1, v * 2.2); ctx.lineWidth = 1.9; ctx.lineJoin = 'round'; ctx.strokeStyle = c[s]; ctx.fillStyle = c[s + 's'];
-    ctx.beginPath(); if (s === 'a') ctx.rect(-12, -8, 24, 16); else { ctx.moveTo(0, -12.5); ctx.lineTo(12.5, 0); ctx.lineTo(0, 12.5); ctx.lineTo(-12.5, 0); ctx.closePath(); } ctx.fill(); ctx.stroke();
-    ctx.beginPath(); if (kind === 'inf') { if (s === 'a') { ctx.moveTo(-12, -8); ctx.lineTo(12, 8); ctx.moveTo(12, -8); ctx.lineTo(-12, 8); } else { ctx.moveTo(-6.2, -6.2); ctx.lineTo(6.2, 6.2); ctx.moveTo(6.2, -6.2); ctx.lineTo(-6.2, 6.2); } ctx.stroke(); } else if (kind === 'arm') { ctx.ellipse(0, 0, 6.8, 3.6, 0, 0, TAU); ctx.stroke(); } else { ctx.arc(0, 0, 2.9, 0, TAU); ctx.fillStyle = c[s]; ctx.fill(); }
-    ctx.globalAlpha = 1; const by = s === 'a' ? 11 : 15; ctx.fillStyle = c.paper; ctx.fillRect(-12, by, 24, 4); ctx.fillStyle = c[s]; ctx.fillRect(-12, by, 24 * v, 4); ctx.strokeStyle = c.ink; ctx.lineWidth = .7; ctx.strokeRect(-12, by, 24, 4); ctx.restore();
-  }
-  plane(x, y, a, s) { const { ctx, c } = this; ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = c[s]; ctx.strokeStyle = c.paper; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(1, -1.6); ctx.lineTo(-3, -7); ctx.lineTo(-5, -7); ctx.lineTo(-3, -1.5); ctx.lineTo(-7, -1.2); ctx.lineTo(-8.5, -3.6); ctx.lineTo(-10, -3.6); ctx.lineTo(-9, 0); ctx.lineTo(-10, 3.6); ctx.lineTo(-8.5, 3.6); ctx.lineTo(-7, 1.2); ctx.lineTo(-3, 1.5); ctx.lineTo(-5, 7); ctx.lineTo(-3, 7); ctx.lineTo(1, 1.6); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
-  ship(x, y, s, q, z = 1) { if (q <= 0) return; const { ctx, c } = this, d = s === 'a' ? 1 : -1; ctx.save(); ctx.translate(x, y + (1 - q) * 5); ctx.scale(d * z, z); ctx.globalAlpha = q; ctx.fillStyle = c[s]; ctx.strokeStyle = c.paper; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(13, 0); ctx.lineTo(9, 5.5); ctx.lineTo(-10, 5.5); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.rect(-7, -4, 9, 4); ctx.rect(-3.5, -8.5, 2, 5); ctx.rect(4, -2.4, 5, 1.6); ctx.fill(); ctx.restore(); }
-  drawScale(S) { if (!S.pxkm || S.wide) return; const { ctx, c, H } = this, nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter(k => k * S.pxkm < 110).at(-1) || 5, w = nice * S.pxkm, x = 12, y = H - 13; ctx.font = '600 12px Archivo, sans-serif'; ctx.lineWidth = 5; ctx.strokeStyle = c.paper; ctx.globalAlpha = .85; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke(); ctx.globalAlpha = 1; ctx.strokeStyle = c.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y - 4); ctx.stroke(); const t = nice >= 1000 ? `${nice / 1000},000 km` : `${nice} km`; ctx.lineWidth = 3; ctx.strokeStyle = c.paper; ctx.strokeText(t, x, y - 8); ctx.fillStyle = c.ink; ctx.fillText(t, x, y - 8); }
+  /** How far the front must move to reach the defender’s capital, in kilometres. */
+  get capitalAt() { return this.scenes.at(-1)?.fall ?? Infinity; }
+  drawScale(S) { if (!S.pxkm || S.wide) return; const { ctx, c, H } = this, nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter(k => k * S.pxkm < 110).at(-1) || 5, w = nice * S.pxkm, x = 12, y = H - 13; ctx.lineWidth = 5; ctx.strokeStyle = c.paper; ctx.globalAlpha = .85; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke(); ctx.globalAlpha = 1; ctx.strokeStyle = c.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y - 4); ctx.stroke(); this.text(ctx, nice >= 1000 ? `${nice / 1000},000 km` : `${nice} km`, x, y - 8, '600 12px Archivo, sans-serif', c.ink, 3); }
 }

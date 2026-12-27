@@ -30,7 +30,7 @@ export function derive(n, opt = {}) {
   else if (n.iso === 'UKR') { ap = 0.80; aw = 6; }
   else if (opt.help) { const h = n.help; ap += 0.30 * h; aw += 2 * h; D *= 1 + 0.3 * h; Fr += F * 0.004 * h; dr *= 1 + 0.15 * h; drMax *= 1 + 0.25 * h; }
   const k = opt.drones || 1;
-  return { T, res, mob, F, Fr, dr: dr * k, drMax: drMax * k, A, D, M, Mp, nav, aw, ap, q, lim, ind, depth, home: 1.3 * m.terrain, ew: s.cyber, self: s.supply / 10, c2: j.c2, strike: m.strike, defend: j.defend };
+  return { T, res, mob, F, Fr, dr: dr * k, drMax: drMax * k, A, D, M, Mp, nav, aw, ap, q, lim, ind, depth, home: 1.3 * m.terrain, ew: s.cyber, self: s.supply / 10, c2: j.c2, strike: m.strike, defend: j.defend, remake: j.remake, will: s.will, unity: s.unity, aid: opt.help ? n.help : 0, youth: n.youth, most: 90 * n.pop };
 }
 
 // Random spread around each starting value: public counts are uncertain, and so is war.
@@ -75,11 +75,11 @@ export function rng(seed) {
 }
 function shake(p, r, noise) { const o = { ...p }; for (const k of SK) o[k] = p[k] * Math.exp(noise * SPREAD[k] * r()); return o; }
 function shakeRules(r, noise) { const o = {}; for (const k of RK) o[k] = RULES[k] * Math.exp(noise * RSPREAD[k] * r()); return o; }
-const start = p => ({ p, T: p.T, pool: p.res, F: p.F, Dr: p.dr, A: p.A, D: p.D, M: p.M, S: p.aw, m: 1, cum: 0, tot: p.T + p.res, cas: 0, sup: 0, L: 0, hit: 0, jam: 1, dry: 0 });
+const start = p => ({ p, T: p.T, pool: p.res, F: p.F, Dr: p.dr, A: p.A, D: p.D, M: p.M, S: p.aw, m: 1, cum: 0, tot: p.T + p.res, cas: 0, sup: 0, L: 0, hit: 0, jam: 1, dry: 0, gr: 1, care: 1, tired: 0, hurt: 0, blows: 0, lost: 0 });
 
 // ---------- 4. One week of war ----------
 function air(a, b, g, rA, rM) {
-  let use = Math.min(a.M, a.p.M / 10 + a.p.Mp); a.M = Math.max(0, a.M + a.p.Mp - use); use *= rM * Math.sqrt(a.jam); a.use = use;
+  const Mp = a.p.Mp * a.gr; let use = Math.min(a.M, a.p.M / 10 + Mp); a.M = Math.max(0, a.M + Mp - use); use *= rM * Math.sqrt(a.jam); a.use = use;
   a.hit = use * (use / (use + g.leak * b.D + 1e-9));
   const X = a.A * a.p.q * rA, Y = b.A * b.p.q + g.kad * b.D, x = Math.pow(X + 1e-9, 1.5), y = Math.pow(Y + 1e-9, 1.5);
   a.sup = x / (x + y); a.cas = g.kc * X * a.sup * a.sup;
@@ -87,17 +87,27 @@ function air(a, b, g, rA, rM) {
 function airloss(a, b, g, exposed) {
   const PA = a.A * a.p.q + 1e-6, PB = b.A * b.p.q + 4 * b.D * a.sup;
   const f = g.cair * Math.pow(PB / PA, .8) * (.25 + a.sup * a.sup) * exposed + .0009 * b.hit;
-  a.A *= 1 - clamp(f, 0, .35); a.D *= 1 - clamp(.0010 * b.hit + .030 * b.sup * b.sup * Math.min(1, b.A * b.p.q / (PA + 1)), 0, .25);
+  a.A *= 1 - clamp(f, 0, .35) * a.care; a.D *= 1 - clamp(.0010 * b.hit + .030 * b.sup * b.sup * Math.min(1, b.A * b.p.q / (PA + 1)), 0, .25) * a.care;
 }
 function supply(a, b, w, cut) {
   const long = clamp((w - 8) / 22, 0, 1) * cut * (1 - a.p.self);              // imports of fuel and food stop: felt after two months
-  const pf = (1 / (1 + b.hit / a.p.ind)) * (1 - .5 * long), P = a.p.ap * pf;
+  const pf = (1 / (1 + b.hit / a.p.ind)) * (1 - .5 * long), P = a.p.ap * pf * a.gr;
   a.S += P - 1; if (a.S > 0) a.m = 1; else { a.S = 0; a.m = clamp(P, .06, 1); if (!a.dry) a.dry = w + 1; }
-  a.Dr = (a.p.dr + (a.p.drMax - a.p.dr) * (1 - Math.exp(-w / 26))) * (.4 + .6 * pf); a.F += a.p.Fr * pf;
+  a.Dr = (a.p.dr + (a.p.drMax - a.p.dr) * (1 - Math.exp(-w / 26))) * (.4 + .6 * pf) * a.gr; a.F += a.p.Fr * pf * a.gr;
   if (w >= 1 && w <= 10) { const add = Math.min(a.p.res / 10, a.pool); a.T += add; a.pool -= add; }
-  if (w > 8) { a.T += a.p.mob; a.tot += a.p.mob; }
-  a.limit = a.p.lim * (1 - .25 * long);
+  if (w > 8) { const y = years(w), m = !y ? a.p.mob : a.tot < a.p.most ? a.p.mob * (1 + (a.p.youth - 1) * (1 + y) / 20) : 0; a.T += m; a.tot += m; }
+  a.limit = a.p.lim * (1 - .25 * long) * (1 - a.tired);
 }
+// ---------- 4b. After the first year ----------
+// Factories grow, destroyed industry is repaired, aircraft are used with more care, wounded soldiers return and people grow tired of the war.
+const years = w => Math.max(0, (w - 52) / 52);                                // time beyond the first year, in years
+function longwar(s, y, abroad) {
+  const p = s.p, on = Math.min(1, 2 * y);
+  s.gr = 1 + (.09 * p.remake + .25 * p.aid) * (1 - Math.exp(-y / 1.2)); s.care = 1 / (1 + 2 * y);
+  s.A += p.A * .00025 * p.remake * s.gr; s.D += p.D * (.0004 * p.remake + .002 * p.aid) * s.gr; s.cum *= 1 - .006 * on;
+  s.tired = Math.min(.75, y * clamp((abroad ? .075 : .045) + .006 * (5 - p.will) + .006 * (5 - p.unity), .01, .16));
+}
+const repair = (s, y) => 1 - .035 * Math.min(1, 2 * y) * (.55 + .05 * s.p.remake + .3 * s.p.aid);   // share of the damage still there a week later
 const teff = (T, cap) => cap * (1 - Math.exp(-T / cap));
 function ground(a, arm, dr, aw, e, cap, g) {
   a.fp = a.F * a.m * arm; a.dp = a.Dr * (.5 + .5 * a.m) * g.dr * dr * a.jam; a.cp = a.cas * aw;
@@ -105,11 +115,12 @@ function ground(a, arm, dr, aw, e, cap, g) {
 }
 function bleed(a, lo, def, g, cap, att) {
   const r = Math.pow(clamp(lo / (a.L * def + 1e-9), .05, 12), .8), l = Math.min(g.ct * teff(a.T, cap) * r * att, .12 * a.T);
-  a.T -= l; a.cum += l; a.F *= 1 - clamp(.009 * r * att, 0, .12);
+  a.T -= l; a.cum += l; a.lost += l; a.F *= 1 - clamp(.009 * r * att, 0, .12);
 }
 const jam = (a, b) => clamp(Math.exp(-.05 * (b.p.ew - a.p.ew)), .7, 1.25);      // electronic warfare: jamming the other side's drones
 const strain = s => s.cum / (s.limit * s.tot);                                // 1 means the army breaks
-const snap = s => ({ T: s.T, F: s.fp, Dr: s.dp, cas: s.cp, A: s.A, D: s.D, M: s.M, S: s.S, m: s.m, cum: s.cum, strain: strain(s), sup: s.sup, L: s.L, hit: s.hit, use: s.use });
+const snap = s => ({ T: s.T, F: s.fp, Dr: s.dp, cas: s.cp, A: s.A, D: s.D, M: s.M, S: s.S, m: s.m, cum: s.cum, strain: strain(s), sup: s.sup, L: s.L, hit: s.hit, use: s.use, hurt: s.hurt, blows: s.blows, lost: s.lost });
+function wound(a, b, rA, y) { const d = (b.hit + .05 * b.A * b.p.q * rA * b.sup * b.sup) / (a.p.ind * 9); a.blows += d; a.hurt = (a.hurt + d) * (y ? repair(a, y) : 1); } // damage done by b to a
 function surprise(s, v) { // a first strike catches part of the other side's aircraft and air defence on the ground
   const f = shock(s.p, v.p); v.A *= 1 - f; v.D *= 1 - f; v.M *= 1 - .8 * f; v.shock = f; }
 export const shock = (p, q) => clamp(.10 + .015 * (p.c2 + p.strike - q.c2 - q.defend), .05, .25); // share lost by q when p strikes first
@@ -121,7 +132,8 @@ export const NUCLEAR = .85;                                                   //
 function land(a, b, mt, g, o, tr) {
   const arm = mt ? .35 : 1, dr = mt ? .75 : 1, aw = mt ? .5 : 1, e = mt ? .65 : .5, cap = (mt ? 500 : 800) * g.cap, D = mt ? 90 : 150, k = mt ? 1.45 : 1.2; let x = 0;
   for (let w = 0; w < o.weeks; w++) {
-    air(a, b, g, 1, 1); air(b, a, g, 1, 1); airloss(a, b, g, 1); airloss(b, a, g, 1); supply(a, b, w, .35); supply(b, a, w, .35);
+    const y = years(w); if (y) { longwar(a, y, false); longwar(b, y, false); }
+    air(a, b, g, 1, 1); air(b, a, g, 1, 1); if (tr) { wound(a, b, 1, y); wound(b, a, 1, y); } airloss(a, b, g, 1); airloss(b, a, g, 1); supply(a, b, w, .35); supply(b, a, w, .35);
     ground(a, arm, dr, aw, e, cap, g); ground(b, arm, dr, aw, e, cap, g);
     if (w < 4) { if (a.shock) a.L *= 1 - a.shock; if (b.shock) b.L *= 1 - b.shock; }
     const ra = a.L / (b.L * k), rb = b.L / (a.L * k), v = g.v * (mt ? .45 : 1);
@@ -161,6 +173,7 @@ function invade(a0, b, r, g, o, tr) {
   let sx = seaPower(a0, r.navy, r.air, r.missile) + .5, sy = seaPower(b, 1, .8, 1) + .05 * b.D * b.p.q + .5; const sx0 = sx, sy0 = sy;
   const blockB = r.navy * sx0 / (sx0 + sy0), blockA = landed0 ? .15 : .1;
   for (let w = 0; w < o.weeks; w++) {
+    const y = years(w); if (y) { longwar(a, y, true); longwar(b, y, false); }
     air(a, b, g, r.air, r.missile); air(b, a, g, landed0 ? 1 : .8, landed0 ? 1 : Math.min(1, r.missile + .1)); airloss(a, b, g, r.air); airloss(b, a, g, r.air > .02 ? 1 : 0);
     supply(a, b, w, blockA); supply(b, a, w, blockB);
     if (!landed0 && r.navy + r.air + r.missile > .02) {
@@ -170,7 +183,7 @@ function invade(a0, b, r, g, o, tr) {
         if (a.L > .75 * b.L * k) { landed = true; tried = 1; landWeek = w + 1; a.tot = r.lift * 2.5; p.mob = r.lift * .06; } else { a.T = 0; a.F = 0; }
       }
     }
-    dmg += (a.hit + .05 * a.A * a.p.q * r.air * a.sup * a.sup) / (b.p.ind * 9.0);
+    dmg += (a.hit + .05 * a.A * a.p.q * r.air * a.sup * a.sup) / (b.p.ind * 9.0); if (y) dmg *= repair(b, y); if (tr) { wound(a, b, landed0 ? 1 : .5, y); wound(b, a, r.air, y); }
     if (landed) {
       ground(a, 1, 1, 1, .5, cap, g); ground(b, 1, 1, 1, .5, cap, g); const ra = a.L / (b.L * k); let thrown = false;
       if (ra > g.thr) x += Math.min(150, g.v * Math.pow(ra - g.thr, 1.3)); else if (ra < .45 && !landed0) thrown = true;

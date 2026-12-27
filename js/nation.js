@@ -11,8 +11,8 @@ export function nation(root, D, iso) {
   const [listed, work, modern, late] = n.funnel, share = late / listed, fl = [['Listed', listed, 'Everything on paper'], ['Working', work, `${Math.round(n.ready * 100)}% is ready today`], ['Counted as modern', modern, 'Older equipment counts for less'], ['Still supplied late in a long war', late, n.made >= 1 ? 'Factories make as much as it fires' : `Factories make ${Math.round(n.made * 100)}% of what it fires`]];
   const res = p => p > .525 ? ['Wins', 'win'] : p < .475 ? ['Loses', 'loss'] : ['Too close', 'tie'];
   root.innerHTML = `
+  <div class="backbar"><div class="wrap"><button type="button" class="back" id="back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button><span>${flagEl(iso)}${esc(n.name)}</span></div></div>
   <div class="nhead"><div class="wrap">
-    <a class="back" href="#ranking">All 50 nations</a>
     <div class="nh"><div class="nrank" aria-label="Rank ${n.rank}">${n.rank}</div><div><h1>${flagEl(iso)} ${esc(n.name)} ${stars(n)}</h1>
     <p class="facts">${f1(n.total)} points. GFP places it ${ord(n.gfp)}, so it ${d > 0 ? `gains ${d} ${d > 1 ? 'places' : 'place'}` : d < 0 ? `loses ${-d} ${d < -1 ? 'places' : 'place'}` : 'keeps its place'} here. With other reasonable weights it could rank between ${ord(n.range[0])} and ${ord(n.range[1])}.</p></div></div>
     <p class="why">${esc(n.why)}</p>

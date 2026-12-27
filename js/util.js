@@ -1,7 +1,10 @@
 // Data loading, wording and small helpers shared by all views.
 export const $ = (s, r = document) => r.querySelector(s);
+/** Height of the part of the header that stays on screen while scrolling. */
+export const stuck = () => { const h = document.querySelector('.top'); return h.offsetHeight + Math.min(0, parseFloat(getComputedStyle(h).top) || 0); };
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Safe text for the page. A number and “km” stay on one line. */
+export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).replace(/(\d) km\b/g, '$1\u00a0km');
 const nf = new Intl.NumberFormat('en-CA'); export const num = x => nf.format(Math.round(x));
 export const f1 = x => (Math.round(x * 10 + 1e-9) / 10).toFixed(1).replace('-', '−');
 export const sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x);
@@ -83,7 +86,7 @@ const outline = (iso, name, polys, q) => { // drawn clockwise, as d3-geo expects
   return { type: 'Feature', id: iso, properties: { name }, geometry: { type: 'MultiPolygon', coordinates } }; };
 async function get(file) { const r = await fetch(`data/${file}.json`); if (!r.ok) throw new Error(file + ' ' + r.status); return r.json(); }
 /** Coarse outlines of all countries for world maps. */
-export async function loadShapes() { if (!cache.world) { const { q, c } = await get('world'); cache.world = Object.fromEntries(Object.entries(c).map(([iso, [name, polys]]) => [iso, outline(iso, name, polys, q)])); } return cache.world; }
+async function loadShapes() { if (!cache.world) { const { q, c } = await get('world'); cache.world = Object.fromEntries(Object.entries(c).map(([iso, [name, polys]]) => [iso, outline(iso, name, polys, q)])); } return cache.world; }
 /** Fine map for the battle view: outlines, rivers, lakes, mountain ranges and cities. Outlines are unpacked only when they are needed. */
 export async function loadTheatre() {
   if (cache.fine) return cache.fine; const [t, world] = await Promise.all([get('theatre'), loadShapes()]), made = {}, q = t.q;

@@ -1,13 +1,15 @@
 // View 2: choose two nations and the conditions, press Go, watch a typical run and read why it ended that way.
-import { $, $$, esc, f1, num, pct, ord, flag, flagEl, the, The, loadTheatre } from './util.js';
-import { prepare, play, odds } from './engine.js';
-import { outcome, endings, events, factors, everywhere, leftOut, isReal, roles, fieldName, span } from './explain.js';
+import { $, $$, stuck, esc, f1, num, pct, ord, flag, flagEl, the, The, loadTheatre } from './util.js';
+import { prepare, play } from './engine.js';
+import { outcome, events, leftOut, isReal, roles, fieldName, when } from './explain.js';
 import { BattleMap } from './battlemap.js';
+import { keyIcon } from './symbols.js';
+import { jobs } from './worker.js';
 
 const RUNS = 400, still = matchMedia('(prefers-reduced-motion: reduce)');
 const FAMOUS = [['KOR', 'PRK', { field: 'attackB' }], ['CHN', 'TWN', { field: 'attackA', help: true }], ['IND', 'PAK', { field: 'attackA', weeks: 26 }], ['RUS', 'UKR', { field: 'attackA', help: true }], ['ISR', 'IRN', { field: 'attackA' }], ['USA', 'CHN', { field: 'sea', weeks: 26 }], ['GRC', 'TUR', { field: 'sea', weeks: 26 }], ['DZA', 'MAR', { field: 'attackA' }]];
 const DEFAULT = { field: 'plains', weeks: 52, first: null, help: false, drones: 1, nuclear: true };
-let D, root, map, atlas, A, B, opt = { ...DEFAULT }, S = null, run = null, t = 0, playing = false, speed = 1, lastTime = 0, pairKey = '', job = 0, worker, seenWeek = -1;
+let D, root, map, atlas, A, B, opt = { ...DEFAULT }, S = null, run = null, t = 0, playing = false, speed = 1, lastTime = 0, pairKey = '', job = 0, calls = 0, worker, seenWeek = -1; const waiting = new Map();
 
 export async function simulate(el, data, isoA, isoB) {
   D = data; root = el; const fresh = !map; if (fresh) build();
@@ -25,7 +27,7 @@ function build() {
   const names = [...D.top].sort((x, y) => x.name.localeCompare(y.name)).map(n => `<option value="${n.iso}">${flag(n.iso)} ${esc(n.name)}</option>`).join('');
   const seg = (name, items) => `<div class="seg opts">${items.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"><span>${l}</span></label>`).join('')}</div>`;
   root.innerHTML = `
-  <div class="wrap simhead"><h1>Play a war between two nations</h1><p class="lead">Choose two nations, a battlefield and the conditions, then press Go. You will see a typical run, week by week, and read why it ended that way.</p></div>
+  <div class="wrap simhead"><h1>Play a war between two nations</h1><p class="lead">Choose two nations, a battlefield and the conditions, then press Go. You will see how a typical war unfolds and read why it ended that way.</p></div>
   <div class="wrap sim">
     <form class="setup" id="setup">
       <div class="pair"><label class="pick a"><span><i class="sym a"></i>Blue side</span><select id="sa">${names}</select><small id="ra"></small></label>
@@ -33,7 +35,7 @@ function build() {
         <label class="pick b"><span><i class="sym b"></i>Red side</span><select id="sb">${names}</select><small id="rb"></small></label></div>
       <fieldset><legend>Or start with a known rivalry</legend><div class="chips">${FAMOUS.map(([x, y], i) => `<button type="button" data-i="${i}">${esc(D.by[x].name)} v ${esc(D.by[y].name)}</button>`).join('')}</div></fieldset>
       <fieldset><legend>Battlefield</legend><div class="cards">${['attackA', 'attackB', 'plains', 'mountains', 'sea'].map(f => `<label><input type="radio" name="field" value="${f}"><span><b data-t="${f}"></b><small data-d="${f}"></small></span></label>`).join('')}</div></fieldset>
-      <fieldset><legend>Length of the war</legend>${seg('weeks', [[13, '3 months'], [26, '6 months'], [52, '1 year']])}<p class="hint" data-h="weeks"></p></fieldset>
+      <fieldset><legend>Length of the war</legend>${seg('weeks', [[13, '3 months'], [26, '6 months'], [52, '1 year'], [104, '2 years'], [260, '5 years']])}<p class="hint" data-h="weeks"></p></fieldset>
       <fieldset data-f="first"><legend>First strike</legend>${seg('first', [['', 'Both ready'], ['A', '<i data-n="A"></i>'], ['B', '<i data-n="B"></i>']])}<p class="hint" data-h="first"></p></fieldset>
       <fieldset><legend>Help from partners</legend>${seg('help', [['', 'None'], ['1', 'Weapons, no soldiers']])}<p class="hint" data-h="help"></p></fieldset>
       <fieldset><legend>Number of drones</legend>${seg('drones', [[1, 'As today'], [2, 'Twice as many']])}</fieldset>
@@ -45,8 +47,9 @@ function build() {
       <div class="stage"><canvas id="cv" role="img"></canvas></div>
       <div class="ctl"><button type="button" id="pp"></button><input type="range" id="sl" min="0" max="1" step="0.02" value="0" aria-label="Week of the war"><div class="seg sp" role="group" aria-label="Speed">${[1, 2, 4].map(x => `<button type="button" data-x="${x}" aria-pressed="${x === 1}">${x}×</button>`).join('')}</div></div>
       <div class="now" id="now" aria-live="polite"></div>
+      <div class="mapkey" id="key"></div>
       <div class="bars" id="bars"></div>
-      <details class="symbols"><summary>What the symbols mean</summary><p>Rectangles belong to the blue side and diamonds to the red side. A cross marks infantry, an oval marks tanks and a dot marks artillery. The small bar under each symbol shows how much of its staying power the army has left. Curved lines are missiles and long-range drones. A line that ends in a small cross was shot down, and one that ends in a ring got through. The black line is the front.</p></details>
+      <div class="mapkey" id="signs"></div>
     </section>
   </div>
   <div class="wrap"><section id="result" class="result" tabindex="-1" hidden></section></div>`;
@@ -58,10 +61,11 @@ function build() {
   f.addEventListener('submit', e => { e.preventDefault(); go(); });
   $('#pp', root).addEventListener('click', () => { if (!run) return go(); if (playing) return pause(); if (t >= run.T.length) t = 0; start(); });
   $('#sl', root).addEventListener('input', e => { pause(); t = +e.target.value; frameNow(); }); $$('.sp button', root).forEach(b => b.addEventListener('click', () => { speed = +b.dataset.x; $$('.sp button', root).forEach(x => x.setAttribute('aria-pressed', x === b)); }));
-  $('#result', root).addEventListener('click', e => { const b = e.target.closest('[data-end],[data-again],[data-field]'); if (!b) return; if (b.dataset.field) { opt.field = b.dataset.field; setup().then(() => go()); return; } const r = b.dataset.end ? S.ends.find(q => q.key === b.dataset.end) : null, seed = r ? r.runs[Math.floor(Math.random() * r.runs.length)][0] : S.odds.runs[Math.floor(Math.random() * RUNS)][0]; show(seed, true); });
-  let w0 = 0; new ResizeObserver(() => { const w = $('.stage', root).clientWidth; if (w && w !== w0) { w0 = w; if (run) { map.load(run.war); frameNow(); } } }).observe($('.stage', root));
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (run) { map.load(run.war); frameNow(); } });
+  $('#result', root).addEventListener('click', e => { const b = e.target.closest('[data-end],[data-again],[data-field]'); if (!b) return; if (b.dataset.field) { opt.field = b.dataset.field; setup().then(() => go()); return; } const r = b.dataset.end ? S.ends.find(q => q.key === b.dataset.end) : null, seed = r ? r.runs[Math.floor(Math.random() * r.runs.length)][0] : S.odds.runs[Math.floor(Math.random() * RUNS)][0]; show(seed); });
+  let w0 = 0; new ResizeObserver(() => { const w = $('.stage', root).clientWidth; if (w && w !== w0) { w0 = w; redraw(); } }).observe($('.stage', root));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 }
+function redraw() { if (run) { map.load(run.war); key(); frameNow(); } }
 /** New nations keep the chosen conditions, but help is switched on where it is the normal state today. */
 function picked() { if (A.iso === 'UKR' || B.iso === 'UKR') opt.help = true; changed(); }
 function changed() { history.replaceState(null, '', `#simulate-${A.iso.toLowerCase()}-${B.iso.toLowerCase()}`); pairKey = A.iso + B.iso; setup(); }
@@ -74,41 +78,44 @@ async function setup() {
   if (real) opt.first = null; const val = { field: f, weeks: opt.weeks, first: opt.first || '', help: opt.help ? '1' : '', drones: opt.drones, nuclear: opt.nuclear ? '1' : '' }; for (const k in val) $$(`input[name="${k}"]`, root).forEach(i => { i.checked = i.value === String(val[k]); });
   const hint = (k, s) => { const h = $(`[data-h="${k}"]`, root); h.textContent = s; h.hidden = !s; }, noNuke = f === 'sea' ? 'A battle at sea does not threaten a home country, so this choice has no effect here.' : real ? (de.star ? '' : `${The(de)} has no nuclear weapons, and its home country is the one at risk. This choice has no effect here.`) : nA || nB ? '' : 'Neither nation has nuclear weapons.';
   $('[data-f="first"]', root).disabled = real; hint('first', real ? `On the real map ${the(at)} starts the war.` : 'The other side loses some aircraft and air defences on the ground.'); if (!real && !opt.first) hint('first', ''); $('[data-f="nuclear"]', root).disabled = !!noNuke; hint('nuclear', noNuke || (opt.nuclear ? 'The run stops when a nuclear state is close to collapse.' : ''));
-  hint('weeks', f === 'sea' && opt.weeks === 52 ? 'The model ends a war at sea after six months at the latest.' : ''); hint('help', [A, B].some(n => n.iso === 'UKR') && !opt.help ? 'Without help, Ukraine also loses the foreign money and shells it relies on today.' : '');
+  hint('weeks', f === 'sea' && opt.weeks > 26 ? 'The model ends a war at sea after six months at the latest.' : opt.weeks > 52 ? 'After the first year factories grow, damage is repaired and people grow tired of the war.' : ''); hint('help', [A, B].some(n => n.iso === 'UKR') && !opt.help ? 'Without help, Ukraine also loses the foreign money and shells it relies on today.' : '');
   S = prepare(A, B, D.geo, { ...opt }); $('#result', root).hidden = true; $('#theatre', root).classList.remove('ended'); await stage(1, true); $('#now', root).innerHTML = `<p>The forces are in place. Press Go to start the war.</p>`;
 }
 /** Plays one run in the model and prepares the map and the bars for it. */
 async function stage(seed, preview) {
   const T = [], s = S, z = play(s, seed, T, preview ? 0 : 1), f = s.opt.field; if (isReal(f) && !atlas) { try { atlas = await loadTheatre(); } catch { $('#now', root).innerHTML = '<p>The map did not load. Check your connection, or choose another battlefield.</p>'; return false; } } if (s !== S) return false;
-  const war = { A: s.A, B: s.B, field: f, trace: T, end: z, reach: f === 'attackB' ? s.rba : s.rab, map: atlas, seed }; run = { T, z, war, seed, preview, ev: preview ? [] : events(s, T, z) }; t = 0; seenWeek = -1; map.load(war);
+  const war = { A: s.A, B: s.B, field: f, trace: T, end: z, reach: f === 'attackB' ? s.rba : s.rab, map: atlas, seed }; run = { T, z, war, seed, preview, ev: preview ? [] : events(s, T, z) }; t = 0; seenWeek = -1; map.load(war); key(); if (!preview && isReal(f)) fallen();
   $('#sl', root).max = T.length; $('#tt', root).innerHTML = `${esc(A.name)} v ${esc(B.name)}`; $('#ts', root).textContent = fieldName(A, B, f); $('#cv', root).setAttribute('aria-label', `Map of the war between ${the(A)} and ${the(B)}. ${fieldName(A, B, f)}.`); $('#theatre', root).classList.toggle('preview', preview); bars(true); frameNow(); return true;
 }
 
 // ---------- running ----------
 async function go() {
-  const id = ++job; pause(); S = prepare(A, B, D.geo, { ...opt }); S.odds = odds(S, RUNS, 1); S.ends = endings(S, S.odds.runs); S.more = null; $('#result', root).hidden = true;
-  deeper(id, S.ends[0].typical); if (!(await stage(S.ends[0].seed, false))) return; run.other = false; begin(true);
+  const id = ++job, args = { A, B, geo: D.geo, opt: { ...opt }, runs: RUNS }; pause(); const s = S = prepare(A, B, D.geo, { ...opt }); $('#result', root).hidden = true; $('#theatre', root).classList.remove('ended'); $('#now', root).innerHTML = `<p>Fighting this war ${RUNS} times to find a typical run…</p>`; toMap();
+  const r = await ask('run', args); if (id !== job || s !== S) return; Object.assign(S, r, { more: null }); ask('why', { ...args, z: S.ends[0].typical }).then(d => { if (id !== job) return; s.more = d; if (!$('#result', root).hidden) result(); });
+  if (await stage(S.ends[0].seed, false)) begin();
 }
-async function show(seed, other) { pause(); $('#result', root).hidden = true; if (!(await stage(seed, false))) return; run.other = other; begin(true); }
-function begin(scroll) {
-  $('#theatre', root).classList.remove('ended'); if (scroll) { const r = $('#theatre', root).getBoundingClientRect(), top = $('.top').offsetHeight; if (r.top < top || r.top > innerHeight * .35) window.scrollTo({ top: scrollY + r.top - top - 6, behavior: still.matches ? 'auto' : 'smooth' }); }
-  if (still.matches) { t = run.T.length; frameNow(); finish(); } else start();
+async function show(seed) { pause(); $('#result', root).hidden = true; toMap(); if (await stage(seed, false)) begin(); }
+function toMap() { const r = $('#theatre', root).getBoundingClientRect(), top = $('.top').getBoundingClientRect().bottom; if (r.top < top || r.top > innerHeight * .35) window.scrollTo({ top: scrollY + r.top - stuck() - 6, behavior: still.matches ? 'auto' : 'smooth' }); }
+function begin() {
+  $('#theatre', root).classList.remove('ended'); if (still.matches) { t = run.T.length; frameNow(); finish(); } else start();
 }
-function deeper(id, z) {
-  const S0 = S, take = d => { if (id !== job) return; S0.more = d; if (!$('#result', root).hidden) result(); }, here = () => setTimeout(() => take({ factors: factors(S0, z), fields: everywhere(S0, prepare, D.geo) }), 60);
-  try { worker ||= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { if (e.data.id === job) take(e.data); }; worker.onerror = () => { worker = null; here(); }; worker.postMessage({ id, A, B, geo: D.geo, opt: { ...opt }, z }); } catch { here(); }
+/** Hands a long calculation to the background. Browsers without that feature do it on this page. */
+function ask(name, args) {
+  const id = ++calls, here = () => new Promise(done => setTimeout(() => done(jobs[name](args)), 40)); if (worker === null) return here();
+  try { if (!worker) { worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { waiting.get(e.data.id)?.done(e.data.out); waiting.delete(e.data.id); }; worker.onerror = () => { worker = null; for (const q of waiting.values()) q.again(); waiting.clear(); }; }
+    return new Promise(done => { waiting.set(id, { done, again: () => here().then(done) }); worker.postMessage({ id, job: name, ...args }); }); } catch { worker = null; return here(); }
 }
 const icon = p => p ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 4.5v15l13-7.5z"/></svg>';
 function button() { const b = $('#pp', root); b.innerHTML = icon(playing); b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
 function start() { playing = true; lastTime = 0; button(); requestAnimationFrame(loop); }
 function pause() { playing = false; if (map) button(); }
 function loop(now) {
-  if (!playing || !run) return; if (root.hidden) return pause(); const n = run.T.length, ms = Math.min(1100, Math.max(330, 16000 / n)), dt = lastTime ? Math.min(60, now - lastTime) : 0; lastTime = now; t = Math.min(n, t + dt * speed / ms); frameNow();
+  if (!playing || !run) return; if (root.hidden) return pause(); const n = run.T.length, ms = n > 52 ? (16000 + (n - 52) * 50) / n : Math.min(1100, Math.max(330, 16000 / n)), dt = lastTime ? Math.min(60, now - lastTime) : 0; lastTime = now; t = Math.min(n, t + dt * speed / ms); frameNow();
   if (t >= n) { pause(); finish(); } else requestAnimationFrame(loop);
 }
 function frameNow() {
   if (!run || !$('.stage', root).clientWidth) return; map.render(t); const w = Math.min(run.T.length, Math.ceil(t)); $('#sl', root).value = t; if (w === seenWeek) return; seenWeek = w;
-  $('#wk', root).textContent = w ? `Week ${w}` : ''; bars(false, w); if (run.preview) return; const past = run.ev.filter(e => e.w <= w && !e.end), e = past.at(-1); if (e && t < run.T.length) $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>Week ${e.w}</b> ` : ''}${esc(e.t)}</p>`;
+  const len = S.opt.weeks; $('#wk', root).textContent = w ? when(w, len) : ''; $('#sl', root).setAttribute('aria-valuetext', w ? when(w, len) : 'Start'); bars(false, w); if (run.preview) return; const past = run.ev.filter(e => e.w <= w && !e.end), e = past.at(-1); if (e && t < run.T.length) $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>${when(e.w, len)}</b> ` : ''}${esc(e.t)}</p>`;
 }
 function finish() {
   const r = outcome(S, run.z); $('#theatre', root).classList.add('ended'); $('#now', root).innerHTML = `<div class="done ${run.z.win || 'n'}"><strong>${esc(r.head)}</strong><button type="button" class="btn" id="why">See why</button></div>`; $('#why', root).addEventListener('click', () => { const q = $('#result', root); q.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' }); q.focus({ preventScroll: true }); }); result(); $('#result', root).hidden = false;
@@ -117,13 +124,23 @@ function finish() {
 // ---------- bars ----------
 const thousand = x => x >= 1 ? num(x >= 100 ? Math.round(x / 10) * 10 : x) + ',000' : x > .05 ? num(x * 1000) : '0';
 function metrics() {
-  const f = run.war.field, T = run.T, s0 = T.start; if (f === 'sea') return [['Strength at sea', r => [r.sx, r.sy], v => num(v), [T[0].sx0, T[0].sy0]], ['Share of it left', r => [r.sx / r.sx0, r.sy / r.sy0], pct, [1, 1], 1]];
+  const f = run.war.field, T = run.T, s0 = T.start, ships = n => n.assets.major + n.assets.cap, less = (n, r) => [n[0] * r.sx / r.sx0, n[1] * r.sy / r.sy0];
+  if (f === 'sea') { const n = [ships(A), ships(B)], a = [s0.a.A, s0.b.A]; return [['Warships and submarines', r => less(n, r), v => num(v), n], ['Combat aircraft', r => less(a, r), v => num(v), a], ['Strength at sea that is left', r => [r.sx / r.sx0, r.sy / r.sy0], pct, [1, 1], 1]]; }
   const real = isReal(f), far = real && run.war.reach.type !== 'land', sw = f === 'attackB', two = (g, r) => sw ? [g(r.b), g(r.a)] : [g(r.a), g(r.b)], st = g => sw ? [g(s0.b), g(s0.a)] : [g(s0.a), g(s0.b)], ashore = r => far && !r.landed;
   const close = r => { const x = (r.x || 0) / r.D, a = real ? (ashore(r) ? 0 : r.a.strain) : Math.max(r.a.strain, -x), b = Math.max(ashore(r) ? 0 : r.b.strain, x, real && r.a.sup > .75 ? r.dmg : 0); return (sw ? [b, a] : [a, b]).map(v => Math.min(1, Math.max(0, v))); }, m = [];
   m.push([far ? 'Soldiers on the ground there' : 'Soldiers in the fight', r => far ? (sw ? [r.b.T, ashore(r) ? 0 : r.a.T] : [ashore(r) ? 0 : r.a.T, r.b.T]) : two(q => q.T, r), thousand, far ? (sw ? [s0.b.T, 0] : [0, s0.b.T]) : st(q => q.T)]);
-  if (!far) m.push(['Tanks and artillery', r => two(q => q.F, r), v => num(v), st(q => q.F)]); m.push([far ? 'Drone firepower on the ground there' : 'Drone firepower', r => two(q => q.Dr, r), v => num(v), far ? (sw ? [s0.b.Dr, 0] : [0, s0.b.Dr]) : st(q => q.Dr)], ['Combat aircraft', r => two(q => q.A, r), v => num(v), st(q => q.A)]);
-  if (far) m.push(['Strength at sea', r => sw ? [r.sy, r.sx] : [r.sx, r.sy], v => num(v), sw ? [T[0].sy0, T[0].sx0] : [T[0].sx0, T[0].sy0]]);
-  m.push(['Weeks of ammunition in store', r => two(q => q.S, r), v => v < .05 ? 'none' : v < 10 ? v.toFixed(1) : num(v), st(q => q.S)], ['Control of the sky', r => two(q => q.sup, r), pct, [0, 0], 1], ['How close to collapse', close, pct, [0, 0], 1]); return m;
+  if (!far) m.push(['Tanks and artillery', r => two(q => q.F, r), v => num(v), st(q => q.F)]); m.push([far ? 'Drones over the front, counted in tanks' : 'Drones, counted in tanks', r => two(q => q.Dr, r), v => num(v), far ? (sw ? [s0.b.Dr, 0] : [0, s0.b.Dr]) : st(q => q.Dr)], ['Combat aircraft', r => two(q => q.A, r), v => num(v), st(q => q.A)]);
+  if (far && run.war.reach.navy > .02) { const { at, de } = roles(A, B, f), n = [ships(at) * run.war.reach.navy, ships(de)], g = v => sw ? [v[1], v[0]] : v; if (n[0] + n[1] > .5) m.push(['Warships and submarines', r => g(less(n, r)), v => num(v), g(n)]); }
+  m.push(['Weeks of ammunition in store', r => two(q => q.S, r), v => v < .05 ? 'none' : v < 10 ? v.toFixed(1) : num(v), st(q => q.S)], ['Control of the sky', r => two(q => q.sup, r), pct, [0, 0], 1], ['Damage from strikes', r => two(q => Math.min(1, q.hurt), r), pct, [0, 0], 1], ['How close to collapse', close, pct, [0, 0], 1]); return m;
+}
+/** The key uses the same drawing as the map and names the amount that one symbol stands for. */
+function key() {
+  const K = map.key(), amount = K.filter(q => ['men', 'arm', 'dro', 'air', 'sea'].includes(q.type)), signs = K.filter(q => !amount.includes(q)), item = q => `<li><canvas data-k="${q.type}" data-s="${q.side}" aria-hidden="true"></canvas><span>${esc(q.text)}</span></li>`;
+  $('#key', root).innerHTML = `<h3>One symbol on the map stands for</h3><ul>${amount.map(item).join('')}${amount.some(q => q.type === 'men') ? item({ type: 'part', side: 'a', text: 'Pale: part of that' }) : ''}</ul>`; $('#signs', root).innerHTML = `<h3>Other signs on the map</h3><ul>${signs.map(item).join('')}</ul>${opt.field === 'sea' ? '' : `<p class="note">Damage of 100% means that so much industry is destroyed that ${isReal(opt.field) ? 'the country gives in, if the attacker also controls the sky' : 'a country would give in. On a neutral battlefield it does not decide the war'}.</p>`}`; $$('.mapkey canvas', root).forEach(c => keyIcon(c, c.dataset.k, map.c, c.dataset.s));
+}
+/** Adds the moment when the front reaches the capital. */
+function fallen() {
+  const { de, a } = roles(A, B, opt.field), at = map.capitalAt, r = run.T.find(q => q.landed && q.x >= at); if (!r) return; const i = run.ev.findIndex(e => e.w > r.w || e.end); run.ev.splice(i < 0 ? run.ev.length : i, 0, { w: r.w, s: a, t: `The front reaches ${de.capital}, the capital of ${the(de)}.`, p: 7 });
 }
 let M = [];
 function bars(first, w = 0) {
@@ -146,9 +163,9 @@ function result() {
       <div class="ends">${E.map(e => `<button type="button" data-end="${e.key}"><span>${esc(e.label)}</span><b>${e.share < .005 ? '<1%' : pct(e.share)}</b><i class="bar"><i class="${e.side}" style="width:${Math.max(.6, e.share * 100)}%"></i></i></button>`).join('')}</div>
       <p><button type="button" class="btn ghost" data-again="1">Play another run</button></p>${E.filter(e => e.side === top.side).reduce((t, e) => t + e.share, 0) > .95 ? '<p class="note">Almost every run has the same winner. That means the gap is large in this model. It does not make the result certain in reality.</p>' : ''}</section>
   </div><div>
-    <section><h3>Key moments</h3><ol class="tl">${run.ev.map(e => `<li class="${e.s || 'n'}"><b>${e.w ? 'Week ' + e.w : 'Start'}</b><span>${esc(e.t)}</span></li>`).join('')}</ol></section>
+    <section><h3>Key moments</h3><ol class="tl${S.opt.weeks > 52 ? ' long' : ''}">${run.ev.map(e => `<li class="${e.s || 'n'}"><b>${e.w ? when(e.w, S.opt.weeks) : 'Start'}</b><span>${esc(e.t)}</span></li>`).join('')}</ol></section>
     <section><h3>The same two on other battlefields</h3>${!m ? '<p class="note">Working it out…</p>' : `<div class="flds">${m.fields.filter(o => o.field !== f).map(o => `<button type="button" data-field="${o.field}"><span>${esc(fieldName(A, B, o.field))}</span><b>${esc(verdict(o))}</b>${stack(o)}</button>`).join('')}</div><p class="note">Blue shows wins for ${esc(the(A))}, red wins for ${esc(the(B))}. Grey means no winner${S.odds.nuclearA + S.odds.nuclearB || m.fields.some(o => o.nuke) ? ', and stripes mean that the run stopped at nuclear risk' : ''}. Tap a battlefield to play it.</p>`}</section>
     <section><h3>What this leaves out</h3>${L.note ? `<p>${esc(L.note)}</p>` : ''}${L.sides.map(q => `<p>${esc(q.text)}</p>${q.al.length ? `<ul class="who">${q.al.map(([n, p]) => `<li>${esc(n)} <b>${p}%</b></li>`).join('')}</ul>` : ''}`).join('')}${L.tested ? `<p>${esc(L.tested)}</p>` : ''}<p class="note">${L.sides.some(q => q.al.length) ? 'The percentages are this site’s own estimates. ' : ''}The model also ignores leaders, weather, terrorism, sanctions and what happens after the fighting ends.</p></section>
   </div></div>
-  <p class="links">More about <a href="#nation-${A.iso.toLowerCase()}">${esc(the(A))}</a>, <a href="#nation-${B.iso.toLowerCase()}">${esc(the(B))}</a> and <a href="#method">how the model works</a>.</p>`;
+  <p class="links">More about <a href="#nation-${A.iso.toLowerCase()}">${esc(the(A))}</a>, <a href="#nation-${B.iso.toLowerCase()}">${esc(the(B))}</a> and <a href="#method">how the scores are made</a>.</p>`;
 }

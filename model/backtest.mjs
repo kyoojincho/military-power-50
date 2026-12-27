@@ -8,5 +8,6 @@ export function war(a, b, o = {}, n = 2000, mod) {
   return `${a} attacks ${b}`.padEnd(18) + Object.entries(k).sort((p, q) => q[1] - p[1]).map(([h, v]) => `${h} ${(v * 100).toFixed(0)}%`).join(', ').padEnd(46) + ` advance ${x.toFixed(0)} km, week ${w.toFixed(0)}, sky ${(sup * 100).toFixed(0)}%`;
 }
 console.log('With foreign aid to Ukraine:'); console.log(war('RUS', 'UKR', { helpB: true })); console.log(war('UKR', 'RUS', { helpA: true }));
+console.log('The same war for up to five years:'); console.log(war('RUS', 'UKR', { helpB: true, weeks: 260 }));
 console.log('Alone:'); for (const [a, b] of [['RUS', 'UKR'], ['AZE', 'ARM'], ['IND', 'PAK'], ['PAK', 'IND'], ['THA', 'KHM'], ['KHM', 'THA'], ['ISR', 'IRN'], ['IRN', 'ISR'], ['USA', 'IRN'], ['CHN', 'TWN'], ['KOR', 'PRK'], ['PRK', 'KOR'], ['DZA', 'MAR'], ['GRC', 'TUR'], ['TUR', 'GRC'], ['SAU', 'IRN'], ['ETH', 'SDN']]) console.log(war(a, b));
 console.log('Taiwan with US and Japanese help:'); console.log(war('CHN', 'TWN', {}, 2000, s => { const u = derive(by.USA), j = derive(by.JPN), h = s.pb; h.A += .2 * u.A + .5 * j.A; h.D += .15 * u.D + .3 * j.D; h.M += .5 * u.M + .3 * j.M; h.Mp += .5 * u.Mp; h.nav += .33 * u.nav + .5 * j.nav; h.aw += 2; h.ap = .6; h.q = 1; }));

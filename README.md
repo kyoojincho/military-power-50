@@ -6,8 +6,8 @@ An interactive ranking of fifty militaries by what they could really use in a wa
 
 ## What it does
 
-1. **Ranking.** The scores of 50 nations, the difference against the 2026 Global Firepower ranking, and the full method. Select a nation to see its assets, its alliances, the reasons for its rank and the sources.
-2. **1v1 war.** Choose two nations, a battlefield and the conditions, then press Go. The map plays a typical run week by week. The page then explains the result, shows how 400 runs ended, and tests which advantage decided the war.
+1. **Ranking.** The scores of 50 nations, the difference against the 2026 Global Firepower ranking, and the full method. Each of the 14 scores opens on a tap. Select a nation to see its assets, its alliances, the reasons for its rank and the sources.
+2. **1v1 war.** Choose two nations, a battlefield, a length of up to five years and the conditions, then press Go. The map plays a typical run week by week. The number of symbols follows the size of each army, marks on the ground show where strikes hit, and both capitals are shown or pointed to. The page then explains the result, shows how 400 runs ended, and tests which advantage decided the war.
 3. **Regional war.** A placeholder. It will let two groups of nations fight over a region.
 
 ## How the score is made
@@ -22,6 +22,10 @@ Each nation gets 14 scores from 0 to 10.
 
 The nation then fights the five nations above it and the five below it on five battlefields. The results move its total by up to 3 points.
 
+## Wars that last longer than a year
+
+The ranking uses wars of one year or less. In a longer war the model adds five things after the first year: factories grow, destroyed industry is repaired, both sides use their aircraft and air defences with more care, wounded soldiers return, and people grow tired of the war. The first year is the same as in a short war.
+
 ## Limits
 
 - The site compares public numbers and stated judgements. It does not predict wars.
@@ -35,7 +39,7 @@ The nation then fights the five nations above it and the five below it on five b
 | `index.html`, `css/`, `fonts/` | The page and its look |
 | `js/engine.js` | The war model. The ranking and the simulation both use it |
 | `js/ranking.js`, `js/nation.js` | View 1 |
-| `js/simulate.js`, `js/battlemap.js`, `js/explain.js`, `js/worker.js` | View 2: the form and playback, the map, the explanation |
+| `js/simulate.js`, `js/battlemap.js`, `js/symbols.js`, `js/explain.js`, `js/worker.js` | View 2: the form and playback, the map, its symbols, the explanation, the calculations in the background |
 | `js/regional.js` | View 3, not built yet |
 | `model/` | Raw data, scoring, nation texts and checks. Not needed to show the site |
 | `data/` | Files made by `model/build.mjs`, and the map outlines |

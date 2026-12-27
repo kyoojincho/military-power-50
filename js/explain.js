@@ -5,7 +5,12 @@ import { odds, shock, offset } from './engine.js';
 const pos = n => the(n) + (/s$/.test(n.name) ? '’' : '’s'), cap = s => s[0].toUpperCase() + s.slice(1), Pos = n => cap(pos(n));
 const round = x => x >= 1000 ? Math.round(x / 100) * 100 : x >= 200 ? Math.round(x / 10) * 10 : x >= 20 ? Math.round(x / 5) * 5 : Math.round(x);
 const k = x => { const v = x * 1000; return num(v >= 100000 ? Math.round(v / 10000) * 10000 : v >= 10000 ? Math.round(v / 1000) * 1000 : Math.round(v / 100) * 100); };   // thousands of soldiers, rounded
-export const span = w => ({ 13: 'three months', 26: 'six months', 52: 'a year' }[w] || (w === 1 ? 'one week' : `${w} weeks`));
+const months = m => m === 1 ? 'one month' : `${m} months`;
+/** A length of time in words, such as "9 weeks", "about 8 months" or "2 years and 3 months". */
+export const span = w => { if (w === 13) return 'three months'; if (w === 26) return 'six months'; if (w <= 16) return w === 1 ? 'one week' : `${w} weeks`; if (w < 50) return `about ${months(Math.round(w / 4.35))}`; let y = Math.floor(w / 52), m = Math.round(w % 52 / 4.35); if (m === 12 || y === 0) { y++; m = 0; } return (y === 1 ? 'a year' : `${{ 2: 'two', 3: 'three', 4: 'four', 5: 'five' }[y] || y} years`) + (m ? ` and ${months(m)}` : ''); };
+/** A point in time for the clock and the list of events. */
+export const when = (w, n) => n <= 52 ? `Week ${w}` : `Year ${Math.floor((w - 1) / 52) + 1}, week ${(w - 1) % 52 + 1}`;
+const inWeek = w => w <= 52 ? `in week ${w}` : `after ${span(w)}`, weary = w => w > 70 ? ' By then its people were also tired of the war.' : '';
 export const isReal = f => f === 'attackA' || f === 'attackB';
 export const roles = (A, B, f) => f === 'attackB' ? { at: B, de: A, a: 'B', b: 'A' } : { at: A, de: B, a: 'A', b: 'B' };
 export const FIELD = { plains: 'Open plains', mountains: 'Mountains', sea: 'Islands and sea' };
@@ -15,24 +20,24 @@ const seaSpan = o => span(Math.min(26, o.weeks));
 /** The result of one run in a headline and a short explanation. */
 export function outcome(s, z) {
   const { A, B, opt: o } = s, f = o.field, r = f === 'attackB' ? s.rba : s.rab, { at, de } = roles(A, B, f), W = z.win === 'A' ? A : z.win === 'B' ? B : null, L = W === A ? B : A, x = Math.abs(z.x || 0), D = z.D, wk = z.week, full = f === 'sea' ? seaSpan(o) : span(o.weeks), gained = x < 1 ? 'less than 1 km' : `${num(x)} km`;
-  if (z.how === 'nuclear') { const R = z.risk === 'A' ? A : B; return { head: 'The run stops at nuclear risk', body: `By week ${wk}, ${the(R)} is close to collapse, and it has nuclear weapons. A government in that position might use them, so the simulation stops here and names no winner.` }; }
+  if (z.how === 'nuclear') { const R = z.risk === 'A' ? A : B; return { head: 'The run stops at nuclear risk', body: `After ${span(wk)}, ${the(R)} is close to collapse, and it has nuclear weapons. A government in that position might use them, so the simulation stops here and names no winner.` }; }
   if (f === 'plains' || f === 'mountains') return {
     front: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `Its army pushed the front ${num(D)} km forward, right across the battlefield. ${Pos(L)} army could not stop it.` }),
-    broke: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `${Pos(L)} army broke. It lost more soldiers than it could bear, while ${pos(W)} army held together.` }),
-    bothbroke: () => ({ head: 'Both armies break', body: `In week ${wk} both armies had lost more soldiers than they could bear. Nobody was left to win.` }),
+    broke: () => ({ head: `${The(W)} wins in ${span(wk)}`, body: `${Pos(L)} army broke. It lost more soldiers than it could bear, while ${pos(W)} army held together.${weary(wk)}` }),
+    bothbroke: () => ({ head: 'Both armies break', body: `After ${span(wk)} both armies had lost more soldiers than they could bear. Nobody was left to win.` }),
     ahead: () => ({ head: `${The(W)} is ahead when time runs out`, body: x > .3 * D ? `After ${full} its army had moved the front ${num(x)} km forward, but it had not finished the war.` : `After ${full} the front had not moved far, but its army had clearly more fighting strength left.` }),
     stalemate: () => ({ head: 'Neither side wins', body: `After ${full} ${x < 1 ? 'the front had hardly moved' : `the front had moved only ${num(x)} km`}, and neither army was clearly stronger.` }) }[z.how]();
   if (f === 'sea') return {
     navy: () => ({ head: `${The(W)} controls the sea in ${span(wk)}`, body: `${The(L)} lost most of the ships, aircraft and missiles that it could use at sea.` }),
     navyahead: () => ({ head: `${The(W)} is ahead at sea when time runs out`, body: `After ${full} it had lost clearly less of its strength at sea than ${the(L)}.` }),
     navystalemate: () => ({ head: 'Neither side controls the sea', body: `After ${full} both had lost about the same share of their strength at sea.` }),
-    bothsunk: () => ({ head: 'Both fleets are used up', body: `By week ${wk} each side had lost more than two thirds of its strength at sea.` }) }[z.how]();
+    bothsunk: () => ({ head: 'Both fleets are used up', body: `After ${span(wk)} each side had lost more than two thirds of its strength at sea.` }) }[z.how]();
   return {
-    occupied: () => ({ head: `${The(at)} conquers ${the(de)} in ${span(wk)}`, body: z.by === 'front' ? `Its army advanced ${num(D)} km. The model treats that depth as enough to hold the heart of the country.` : `Its army had advanced ${gained} when ${pos(de)} army broke. The defenders had lost more soldiers than they could bear.` }),
+    occupied: () => ({ head: `${The(at)} conquers ${the(de)} in ${span(wk)}`, body: z.by === 'front' ? `Its army advanced ${num(D)} km. The model treats that depth as enough to hold the heart of the country.` : `Its army had advanced ${gained} when ${pos(de)} army broke. The defenders had lost more soldiers than they could bear.${weary(wk)}` }),
     subdued: () => ({ head: `${The(at)} forces ${the(de)} to give in from the air`, body: `It controlled the sky, and its strikes destroyed so much industry and infrastructure that the model counts it as a surrender. ${x >= 1 ? `Its army had advanced ${num(x)} km on the ground.` : z.landWeek ? 'Its army had landed but had gained almost no ground.' : 'It did not occupy the country.'}` }),
     halfway: () => ({ head: `${The(at)} takes much of the country but cannot finish`, body: `After ${full} it had advanced ${num(x)} km of the ${num(D)} km it needed. The model counts that as a win, but not a full one.` }),
-    repelled: () => z.by === 'broke' ? ({ head: `${The(de)} holds, and the attack collapses`, body: `The invading army broke in week ${wk}, after advancing ${gained} of the ${num(D)} km it needed. It had lost more soldiers than it could bear.` }) : ({ head: `${The(de)} holds out`, body: `After ${full}, ${the(at)} had advanced ${x < 1 ? '' : 'only '}${gained} of the ${num(D)} km it needed.` }),
-    thrown: () => ({ head: `${The(de)} throws the landing back into the sea`, body: `The landing force came ashore in week ${z.landWeek || wk}, but it was too weak to hold its beach.` }),
+    repelled: () => z.by === 'broke' ? ({ head: `${The(de)} holds, and the attack collapses`, body: `The invading army broke ${inWeek(wk)}. It had advanced ${gained} of the ${num(D)} km it needed and had lost more soldiers than it could bear.${weary(wk)}` }) : ({ head: `${The(de)} holds out`, body: `After ${full}, ${the(at)} had advanced ${x < 1 ? '' : 'only '}${gained} of the ${num(D)} km it needed.` }),
+    thrown: () => ({ head: `${The(de)} throws the landing back into the sea`, body: `The landing force came ashore ${inWeek(z.landWeek || wk)}, but it was too weak to hold its beach.` }),
     reach: () => ({ head: `${The(at)} cannot finish this war`, body: z.sup > .6 ? 'It won control of the sky, but it could not land an army that would hold, and its strikes did not do enough damage to force a surrender.' : z.sup > .15 ? 'It could strike from afar, but it could not control the sky or land an army that would hold.' : r.type === 'far' && r.navy + r.air + r.missile < .6 ? 'The two are too far apart. Very little of its strength reaches the other country.' : `It never controlled the sky${r.type === 'land' ? '' : ' or the sea'}, so it could not land an army that would hold.` }) }[z.how]();
 }
 
@@ -62,18 +67,19 @@ export function events(s, T, z) {
       if (z0.A >= 12 && v.A < z0.A * .5) once('air' + c, () => add(t.w, c, `${The(n)} has lost half of its combat aircraft.`, 3));
       if (z0.D >= 4 && v.D < z0.D * .5) once('def' + c, () => add(t.w, c, `${The(n)} has lost half of its air defences.`, 2));
       if (v.m < .97 && (c === 'b' || !real || r.type === 'land' || t.landed)) once('dry' + c, () => add(t.w, c, `${The(n)} has used up its stored ammunition. Its factories supply about ${pct(v.m)} of what it needs.`, 4));
-      const st = v.strain; if (v.cum > 1 && st > .5) once('half' + c, () => add(t.w, c, `${The(n)} has lost about ${k(v.cum)} soldiers, killed, wounded or captured. That is half of what its army can bear.`, 4)); if (v.cum > 1 && st > .85) once('near' + c, () => add(t.w, c, `${Pos(n)} army is close to breaking.`, 3));
+      const st = v.strain; if (v.cum > 1 && st > .5) once('half' + c, () => add(t.w, c, `${The(n)} has lost about ${k(v.lost)} soldiers, killed, wounded or captured. ${t.w > 52 ? 'Its army is halfway to breaking, although recruits and recovered soldiers keep filling the gaps.' : 'That is half of what its army can bear.'}`, 4)); if (v.cum > 1 && st > .85) once('near' + c, () => add(t.w, c, `${Pos(n)} army is close to breaking.`, 3));
     }
     const x = t.x || 0, D = t.D, sg = Math.sign(x), X = x > 0 ? at : de; let told = false;
     for (const [q, w, p] of [[.75, 'three quarters', 2], [.5, 'half', 4], [.25, 'a quarter', 2]]) if (Math.abs(x) >= q * D && Math.abs(x) < D) { if (!done.has('x' + q + sg) && !told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} has advanced ${num(Math.abs(x))} km, ${w} of the distance it needs.`, p); told = true; done.add('x' + q + sg); }
     if (Math.abs(x) >= 8) once('move' + sg, () => { if (!told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} pushes the front forward.`, 3); });
+    if (T.length > 60 && t.w % 52 === 0 && t.w < T.length - 6 && (!real || r.type === 'land' || t.landed)) add(t.w, null, `${cap(span(t.w))} into the war the front has moved ${Math.abs(x) < 1 ? 'less than 1 km' : `${num(Math.abs(x))} km`}. Soldiers lost: ${at.name} ${k(t.a.lost)}, ${de.name} ${k(t.b.lost)}.`, 6);
     if (real) {
       if (t.landed && r.type !== 'land') once('land', () => add(t.w, 'a', `${The(at)} lands about ${k(r.lift)} soldiers.`, 8)); if (r.type !== 'land') for (const [c, v, v0] of [['a', t.sx, t.sx0], ['b', t.sy, t.sy0]]) if (v0 > 4 && v < v0 * .5) once('sea' + c, () => add(t.w, c, `${The(N[c])} has lost half of its strength at sea.`, 3));
-      if (t.dmg > .5) once('dmg', () => add(t.w, 'a', `${Pos(at)} strikes have done half of the damage that would force a surrender.`, 3));
+      for (const [q, w] of [[.75, 'three quarters'], [.5, 'half'], [.25, 'a quarter']]) if (t.dmg > q) { if (!done.has('dmg' + q)) add(t.w, 'a', `${Pos(at)} strikes have done ${w} of the damage that would force a surrender.`, q === .5 ? 4 : 2); for (const v of [.25, .5, .75]) if (v <= q) done.add('dmg' + v); break; }
       if (r.type !== 'land' && t.w === 12 && !T.some(q => q.landed) && r.navy + r.air > .1) add(t.w, 'a', r.lift < 1 ? `${The(at)} has almost no ships that can carry an army across the water.` : `${The(at)} still cannot land. ${t.a.sup < .45 ? 'It does not control the sky.' : t.sx < 2 * t.sy ? 'It does not control the sea.' : `Its ships can carry only about ${k(r.lift)} soldiers, too few to hold a beach.`}`, 5);
     }
   });
-  const end = outcome(s, z); let mid = out.filter(e => e.w > 0 && (e.w < z.week || e.p >= 8)); if (mid.length > 9) { const keep = new Set([...mid].sort((p, q) => q.p - p.p || p.w - q.w).slice(0, 9)); mid = mid.filter(e => keep.has(e)); }
+  const end = outcome(s, z); let mid = out.filter(e => e.w > 0 && (e.w < z.week || e.p >= 8)); const most = T.length > 60 ? 13 : 9; if (mid.length > most) { const keep = new Set([...mid].sort((p, q) => q.p - p.p || p.w - q.w).slice(0, most)); mid = mid.filter(e => keep.has(e)); }
   return [...out.filter(e => e.w === 0), ...mid.sort((p, q) => p.w - q.w || q.p - p.p), { w: z.week, s: z.win, t: end.head + '.', p: 9, end: true }];
 }
 
@@ -95,16 +101,16 @@ const G = [
 export const ruled = ({ A, B, opt }) => opt.nuclear && (opt.field === 'sea' ? false : isReal(opt.field) ? roles(A, B, opt.field).de.star > 0 : A.star > 0 || B.star > 0);
 const lower = s => s[0].toLowerCase() + s.slice(1), inRuns = p => p < .005 ? 'in none of the runs' : p > .995 ? 'in every run' : `in ${pct(p)} of runs`, instead = p => p < .005 ? 'none' : pct(p), only = p => p < .005 ? 'in none of the runs' : `in only ${pct(p)} of runs`;
 
-/** What decided the war: hand the losing side one of the winner's strengths at a time and see how the result changes. */
-export function factors(s, z, n = 200) {
+/** What decided the war: hand the losing side one of the winner's strengths at a time and see how the result changes. The same 400 seeds as in the main list, so that the percentages agree. */
+export function factors(s, z, n = 400) {
   const { A, B, opt } = s, f = opt.field, real = isReal(f), { at, de, a: ia } = roles(A, B, f), base = { ...s, opt: { ...opt, nuclear: false } }, kR = f === 'attackB' ? 'rba' : 'rab', r = s[kR], P = { A: 'pa', B: 'pb' }, nat = { A, B }, oth = c => c === 'A' ? 'B' : 'A', limit = f === 'sea' ? Math.min(26, opt.weeks) : opt.weeks;
-  let win = z.how === 'nuclear' ? oth(z.risk) : z.win; if (z.how === 'reach') win = oth(ia); const o0 = odds(base, n, 3), pool = G.filter(g => f === 'sea' ? g.sea : real && r.type !== 'land' ? true : g.land);
+  let win = z.how === 'nuclear' ? oth(z.risk) : z.win; if (z.how === 'reach') win = oth(ia); const o0 = odds(base, n, 1), pool = G.filter(g => f === 'sea' ? g.sea : real && r.type !== 'land' ? true : g.land);
   // good: how often the side reaches its aim. grit: how long it lasts and how much it hurts the other side, for wars that always end the same way.
   const good = (o, c) => real ? (c === ia ? o[c] / n : 1 - o[ia] / n) : win ? 1 - o[oth(c)] / n : o[c] / n, grit = (o, c) => o.runs.reduce((t, [, q]) => t + q.c[c === 'A' ? 1 : 0] - .3 * q.c[c === 'A' ? 0 : 1] + (q.win === oth(c) ? q.week / limit : 1), 0) / n, weeks = (o, c) => { const l = o.runs.filter(q => q[1].win === oth(c)); return l.length ? l.reduce((t, q) => t + q[1].week, 0) / l.length : limit; };
   const given = (st, c, g) => { const p = { ...st[P[c]] }, q = s[P[oth(c)]]; for (const key of g.keys) p[key] = Math.max(p[key], q[key]); return { ...st, [P[c]]: p }; };
   const aim = (c, p0, p1) => { const X = nat[c], e = `${inRuns(p1)} instead of ${instead(p0)}.`; return real ? c === ia ? `the attack would succeed ${e}` : `${the(X)} would hold out ${e}` : win ? `${the(X)} would avoid defeat ${e}` : `${the(X)} would win ${e}`; };
   const still = c => real && c === ia ? 'the attack would still fail' : win ? `${the(nat[c])} would still lose` : `the result would hardly change`, tests = [], strong = {};
-  const test = (c, st, g, gap, text, lead) => { const o = odds(st, n, 3), p0 = good(o0, c), p1 = good(o, c), w0 = weeks(o0, c), w1 = weeks(o, c), gain = p1 - p0; tests.push({ id: g.id, own: !!g.keys, name: g.name, side: c, gap, gain, grit: grit(o, c) - grit(o0, c), text, what: `${lead}, ${gain >= .03 ? aim(c, p0, p1) : still(c) + (win && w1 > w0 * 1.2 && w1 - w0 >= 1 && !(real && c === ia) ? `, but the war would last about ${Math.round(w1)} weeks instead of ${Math.round(w0)}.` : '.')}` }); };
+  const test = (c, st, g, gap, text, lead) => { const o = odds(st, n, 1), p0 = good(o0, c), p1 = good(o, c), w0 = weeks(o0, c), w1 = weeks(o, c), gain = p1 - p0; tests.push({ id: g.id, own: !!g.keys, name: g.name, side: c, gap, gain, grit: grit(o, c) - grit(o0, c), text, what: `${lead}, ${gain >= .03 ? aim(c, p0, p1) : still(c) + (win && w1 > w0 * 1.2 && w1 - w0 >= 1 && !(real && c === ia) ? `, but the war would last about ${Math.round(w1)} weeks instead of ${Math.round(w0)}.` : '.')}` }); };
   for (const c of win ? [oth(win)] : ['A', 'B']) {
     const d = oth(c), me = s[P[c]], you = s[P[d]]; strong[c] = [];
     for (const g of pool) { const a = g.v(you), b = g.v(me); if (b > a * 1.15) strong[c].push(g); if (a > b * 1.05) test(c, given(base, c, g), g, a / Math.max(b, 1e-6), g.say(you, me, nat[d], nat[c]), `With ${g.same}`); }
@@ -113,19 +119,19 @@ export function factors(s, z, n = 200) {
       test(c, { ...base, [P[d]]: { ...you, home: 1 } }, { id: 'home', name: 'Home ground' }, you.home, `Defenders fight from prepared positions${de.model.terrain >= 1.15 ? ' and in difficult terrain' : ''}. In the model this makes ${pos(de)} army ${pct(you.home - 1)} stronger.`, 'Without that advantage');
     }
   }
-  if (opt.weeks < 52 && f !== 'sea') for (const c of win ? [oth(win)] : ['A', 'B']) { const n0 = tests.length; test(c, { ...base, opt: { ...base.opt, weeks: 52 } }, { id: 'time', name: 'Time' }, 0, `The war ends after ${span(opt.weeks)}, so there is little time to use up the other side.`, 'With a full year'); if (tests[n0].gain < .03) tests.length = n0; }
+  if (opt.weeks < 260 && f !== 'sea') for (const c of win ? [oth(win)] : ['A', 'B']) { const n0 = tests.length, more = opt.weeks < 52 ? 52 : 260; test(c, { ...base, opt: { ...base.opt, weeks: more } }, { id: 'time', name: 'Time' }, 0, `The war ends after ${span(opt.weeks)}. A longer war gives factories, reserves and tiredness more time to matter.`, more === 52 ? 'With a full year' : 'With five years'); if (tests[n0].gain < .03) tests.length = n0; }
   tests.sort((p, q) => Math.round((q.gain - p.gain) * 25) || q.grit - p.grit); const top = tests.filter(t => t.gain >= .03 || t.grit > .01).slice(0, 3), list3 = top.length ? top : [...tests].sort((p, q) => q.gap - p.gap).slice(0, 3);
   if (!win) return { intro: tests.some(t => t.gain >= .03) ? 'Neither side has a large enough advantage. These changes would do the most to break the deadlock.' : 'Neither side has a large enough advantage, and no single change would break the deadlock.', top: tests.filter(t => t.gain >= .03).slice(0, 3), but: '', need: '', base: share(o0) };
   const c = oth(win), Wn = nat[win], Ln = nat[c], own = strong[c], matched = tests.filter(t => t.own).map(t => G.find(g => g.id === t.id)); let st = base, got = [], p = good(o0, c);
-  for (const g of matched) { st = given(st, c, g); got.push(g); p = good(odds(st, n, 3), c); if (p >= .5) break; }
+  for (const g of matched) { st = given(st, c, g); got.push(g); p = good(odds(st, n, 1), c); if (p >= .5) break; }
   const goal = real && c === ia ? 'the attack to succeed' : `${the(Ln)} to ${real ? 'hold out' : 'avoid defeat'}`, need = !matched.length || top[0]?.gain >= .5 ? '' : p >= .5 ? got.length > 4 ? `Only by matching ${the(Wn)} in almost everything would ${real && c === ia ? 'the attack succeed' : `${the(Ln)} ${real ? 'hold out' : 'avoid defeat'}`} in more than half of the runs.` : got.length > 1 ? `It would take all of these together for ${goal} in more than half of the runs: ${list(got.map(g => g.same))}.` : '' : `Even if ${the(Ln)} matched ${the(Wn)} in everything, ${real && c === ia ? `the attack would succeed ${only(p)}. Defending a home country is easier than attacking it` : `it would ${real ? 'hold out' : 'avoid defeat'} ${only(p)}`}.`;
   return { intro: `The simulation gives ${the(Ln)} one of ${pos(Wn)} advantages at a time and fights the war again ${n} times each.${ruled(s) ? ' The nuclear rule is switched off here.' : ''}`, top: list3, but: own.length ? `${The(Ln)} was ahead in ${list(own.slice(0, 4).map(g => lower(g.name)))}, but that was not enough.` : '', need, base: share(o0) };
 }
 const share = o => ({ A: o.A / o.n, B: o.B / o.n, none: o.draw / o.n });
 
 /** Chances on all five battlefields with the same options. */
-export function everywhere(s, prepare, geo, n = 150) {
-  return ['plains', 'mountains', 'sea', 'attackA', 'attackB'].map(field => { const c = odds(prepare(s.A, s.B, geo, { ...s.opt, field }), n, 5); return { field, A: c.A / n, none: c.draw / n, nuke: (c.nuclearA + c.nuclearB) / n, B: c.B / n }; });
+export function everywhere(s, prepare, geo, n = 400) {
+  return ['plains', 'mountains', 'sea', 'attackA', 'attackB'].map(field => { const c = odds(prepare(s.A, s.B, geo, { ...s.opt, field }), n, 1); return { field, A: c.A / n, none: c.draw / n, nuke: (c.nuclearA + c.nuclearB) / n, B: c.B / n }; });
 }
 
 const NATO = new Set('USA TUR FRA GBR DEU ITA GRC POL FIN ESP SWE NOR CAN NLD ROU DNK'.split(' '));
