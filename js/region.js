@@ -16,8 +16,9 @@ export function setUp(by, tid, sid, options = {}) {
   const T = theatre(tid), C = T.scenarios.find(q => q.id === sid) || T.scenarios[0], opt = { ...START, ...options }, c = CAUSES[C.cause], blame = [c.blame[0], c.blame[1]], main = [C.attacker, C.target], isos = Object.keys(T.who);
   const side = iso => T.who[iso].side, att = side(C.attacker), gives = s => isos.filter(i => side(i) === s && !main.includes(i) && T.who[i].gives && opt.join[i] !== 'out').reduce((t, i) => t + T.who[i].gives, 0);
   const N = isos.map(iso => {
+    // with peace in Ukraine, Russia can send 1.8 times as many soldiers and 1.3 times as many aircraft and ships
     const who = T.who[iso], role = iso === C.attacker ? 'attacker' : iso === C.target ? 'target' : null, aid = role ? Math.min(1, gives(who.side)) * (1 - .7 * blame[role === 'attacker' ? 0 : 1]) : 0, war = iso === 'RUS' && T.extra && (opt.extra.ukr || 'on') === 'on', cut = (C.split?.[iso] || 1) * (C.boost?.[iso] || 1);
-    return { iso, n: by[iso], who, role, side: who.side, att: who.side === att, help: who.kind === 'help', first: !!role || !!C.start?.includes(iso), p: derive(by[iso], { help: aid > 0, aid }), aid, cut, share: (iso === 'RUS' && T.extra && !war ? 1.8 : 1) * cut };
+    return { iso, n: by[iso], who, role, side: who.side, att: who.side === att, help: who.kind === 'help', first: !!role || !!C.start?.includes(iso), p: derive(by[iso], { help: aid > 0, aid }), aid, cut, share: (iso === 'RUS' && T.extra && !war ? 1.3 : 1) * cut, mass: iso === 'RUS' && T.extra && !war ? 1.4 : 1 };
   });
   const A = N.find(q => q.role === 'attacker'), D = N.find(q => q.role === 'target'), san = N.map(q => q.role || q.help ? sanctions(q.n, q.att ? D.n : A.n, q.att ? blame[0] : blame[1]) : q.att ? sanctions(q.n, D.n, blame[0] * .8) : { lost: 0 });
   return { T, C, opt, N, A, D, blame, spirit: c.spirit, san };
@@ -29,7 +30,7 @@ export function willing(S, q, now) {
   if (now.fall > .6 && p.base >= .3) x = Math.min(.97, x + (p.falling ?? .08)); return x;
 }
 const BOMBS = .036;                                                             // damage per aircraft. Lower than in a war of two, because the same aircraft also support the fronts of several nations.
-const seaOf = (x, here) => kit.seaPower({ ...x.s, p: x.s.p, Dr: x.s.Dr * (x.q.who.abroad ? .15 : 1) * (x.q.who.n ? 1 : 0) }, x.q.who.n * x.q.share, x.q.who.a * x.q.share * .8 * (x.q.who.wet ?? 1), x.q.who.m * x.q.share * (x.q.who.wet ?? 1)) * here;
+const seaOf = (x, here) => kit.seaPower({ ...x.s, p: x.s.p, Dr: x.s.Dr * (x.q.who.abroad ? .15 : Math.max(x.q.who.a, x.q.who.n)) * (x.q.who.n ? x.q.who.wet ?? 1 : 0) }, x.q.who.n * x.q.share, x.q.who.a * x.q.share * .8 * (x.q.who.wet ?? 1), x.q.who.m * x.q.share * (x.q.who.wet ?? 1)) * here;
 
 /** Plays one run. The trace gets one row per week with the state and the actions of every nation. */
 export function fight(S, seed, tr = null, noise = 1) {
@@ -47,23 +48,23 @@ export function fight(S, seed, tr = null, noise = 1) {
     const now = { in: i => by[i]?.in && !by[i].out, struck: i => struck.has(i) && w > 0, deep: deep(), close: Math.max(0, ...F.filter(f => f.on === D).map(f => f.x / f.D)), fall: D.c };
     for (const x of X) if (!x.in && !x.out && !x.q.help) { const from = Math.max(1, (x.q.who.after || 0) + (C.late?.[x.iso] || 0) - (warned ? 2 : 0)); if (w >= from && x.u < (x.p = willing(S, x.q, now))) { x.in = true; x.since = w; news.push(['join', x.iso]); if (!C.start?.includes(x.iso)) spread = true; } }
     // aircraft need bases that are close enough: without the host nation, only a part of the partner's forces can take part
-    for (const x of X) { const ramp = x.q.who.ramp || 1, k = x.q.first ? 1 : clamp((w - x.since + 1 + (warned ? ramp * .4 : 0)) / ramp, .12, 1); const host = x.q.who.base; x.here = x.in && !x.out ? k * (host && !now.in(host[0]) ? host[1] : 1) : 0; x.act = []; }
+    for (const x of X) { const ramp = x.q.who.ramp || 1, there = r => x.q.first ? 1 : clamp((w - x.since + 1 + (warned ? r * .4 : 0)) / r, .12, 1), k = there(ramp); const host = x.q.who.base; const part = x.in && !x.out ? host && !now.in(host[0]) ? host[1] : 1 : 0; x.here = k * part; x.quick = there(Math.min(ramp, x.q.who.fly || ramp)) * part; x.act = []; }
     const G = [side(true), side(false)], heat = C.calm && !spread ? C.calm : limited ? .7 : 1;                         // a quarrel stays small until others join
     if (y) for (const x of [...G[0], ...G[1]]) kit.longwar(x.s, y, x.q.who.abroad || x === A);
 
     // ---- strikes: missiles and aircraft of one side are shared out among the targets of the other
-    const air = [0, 0]; for (const k of [0, 1]) for (const x of G[k]) { const s = x.s, Mp = s.p.Mp * s.gr; let use = Math.min(s.M, s.p.M / 10 + Mp) * heat; s.M = Math.max(0, s.M + Mp - use); x.fire = use * x.q.who.m * x.q.share * x.here * Math.sqrt(s.jam); x.fly = s.A * s.p.q * x.q.who.a * x.q.share * x.here; air[k] += x.fly; }
-    const targets = k => { const t = G[1 - k].map(x => [x, x.q.who.hit * (x === A && limited ? .25 : 1) * (x.q.who.abroad ? x.here : 1)]); if (k === 0 && C.bases && w < 2) for (const i of C.bases) if (!by[i].in) t.push([by[i], by[i].q.who.hit]); const sum = t.reduce((a, q) => a + q[1], 0) || 1; return t.map(([x, v]) => [x, v / sum]); };
+    const air = [0, 0]; for (const k of [0, 1]) for (const x of G[k]) { const s = x.s, Mp = s.p.Mp * s.gr; let use = Math.min(s.M, s.p.M / 10 + Mp) * heat; s.M = Math.max(0, s.M + Mp - use); x.fire = use * x.q.who.m * x.q.share * x.quick * Math.sqrt(s.jam); x.fly = s.A * s.p.q * x.q.who.a * x.q.share * x.quick; air[k] += x.fly; }
+    const targets = k => { const t = G[1 - k].map(x => [x, x.q.who.hit * (x === A && limited ? .25 : 1) * (x.q.who.abroad ? x.quick : 1)]); if (k === 0 && C.bases && w < 2) for (const i of C.bases) if (!by[i].in) t.push([by[i], by[i].q.who.hit]); const sum = t.reduce((a, q) => a + q[1], 0) || 1; return t.map(([x, v]) => [x, v / sum]); };
     for (const x of X) { x.hit = 0; x.sup = 0; x.on = 0; } const aim = [targets(0), targets(1)];
     for (const k of [0, 1]) { const fire = G[k].reduce((t, x) => t + x.fire, 0); for (const [v, part] of aim[k]) {
-      const near = v.q.who.abroad ? .15 * v.here : v.q.who.d ?? 1, own = v.s.D * near, friends = G[1 - k].filter(x => x !== v), D2 = own + friends.reduce((t, x) => t + x.s.D * .04 * x.here, 0), U = fire * part; v.hit = U * U / (U + g.leak * D2 + 1e-9);
-      const post = v === D || v === A ? .8 : .25, X1 = Math.pow(air[k] * Math.min(1, part * 1.25) + 1e-9, 1.5), Y1 = Math.pow(v.s.A * v.s.p.q * (v.q.who.abroad ? v.q.who.a * v.here : 1) + friends.reduce((t, x) => t + x.fly * post, 0) + g.kad * D2 + 1e-9, 1.5); v.sup = X1 / (X1 + Y1); v.on = air[k] * part; v.def = D2; if (part * fire > .5 || part * air[k] > 5) { if (!struck.has(v.iso)) { struck.add(v.iso); if (!v.in) news.push(['bases', v.iso]); } } } }
+      const near = v.q.who.abroad ? .15 * v.quick : v.q.who.d ?? 1, own = v.s.D * near, friends = G[1 - k].filter(x => x !== v), D2 = own + friends.reduce((t, x) => t + x.s.D * .04 * x.quick, 0), U = fire * part; v.hit = U * U / (U + g.leak * D2 + 1e-9);
+      const post = v === D || v === A ? .8 : .25, X1 = Math.pow(air[k] * Math.min(1, part * 1.25) + 1e-9, 1.5), Y1 = Math.pow(v.s.A * v.s.p.q * (v.q.who.abroad ? v.q.who.a * v.quick : 1) + friends.reduce((t, x) => t + x.fly * post, 0) + g.kad * D2 + 1e-9, 1.5); v.sup = X1 / (X1 + Y1); v.on = air[k] * part; v.def = D2; if (part * fire > .5 || part * air[k] > 5) { if (!struck.has(v.iso)) { struck.add(v.iso); if (!v.in) news.push(['bases', v.iso]); } } } }
     const over = k => aim[k].reduce((t, [v, part]) => t + v.sup * part, 0), sky = [over(0), over(1)];
-    for (const k of [0, 1]) { const PA = air[k] + 1e-6, PB = air[1 - k] + 4 * aim[k].reduce((t, [v, part]) => t + v.def * part, 0) * sky[k], f = g.cair * Math.pow(PB / PA, .8) * (.25 + sky[k] * sky[k]) * heat; for (const x of G[k]) { const s = x.s; s.A *= 1 - clamp(Math.min(f, .35) * x.q.who.a * x.here + .0009 * x.hit, 0, .35) * s.care; s.D *= 1 - clamp((.0010 * x.hit + .030 * x.sup * x.sup * Math.min(1, x.on / (x.fly + 1))) * (x.q.who.abroad ? .15 : 1), 0, .25) * s.care; } }
+    for (const k of [0, 1]) { const PA = air[k] + 1e-6, PB = air[1 - k] + 4 * aim[k].reduce((t, [v, part]) => t + v.def * part, 0) * sky[k], f = g.cair * Math.pow(PB / PA, .8) * (.25 + sky[k] * sky[k]) * heat; for (const x of G[k]) { const s = x.s; s.A *= 1 - clamp(Math.min(f, .35) * x.q.who.a * x.quick + .0009 * x.hit, 0, .35) * s.care; s.D *= 1 - clamp((.0010 * x.hit + .030 * x.sup * x.sup * Math.min(1, x.on / (x.fly + 1))) * (x.q.who.abroad ? .15 : 1), 0, .25) * s.care; } }
 
     // ---- the sea, the ports and the straits
-    const full = [0, 0], sea = [0, 0]; for (const k of [0, 1]) for (const x of G[k]) { x.pow = seaOf(x, x.here); full[k] += x.pow; sea[k] += x.pow * x.fl; } sea[0] += .3; sea[1] += .05 * D.s.D * D.s.p.q + .3;
-    for (const k of [0, 1]) { const odds = sea[1 - k] / (full[k] + 1); for (const x of G[k]) if (x.q.who.n && !x.q.help) x.fl = Math.max(.05, x.fl - .05 * heat * (x.q.first ? Math.min(7, odds) : Math.min(2.2, odds) * x.here * .95)); }   // partners do not sail into a battle that they would lose
+    const full = [0, 0], sea = [0, 0]; for (const k of [0, 1]) for (const x of G[k]) { x.pow = seaOf(x, x.quick); full[k] += x.pow; sea[k] += x.pow * x.fl; } sea[0] += .3; sea[1] += .05 * D.s.D * D.s.p.q + .3;
+    for (const k of [0, 1]) { const odds = sea[1 - k] / (full[k] + 1); for (const x of G[k]) if (x.q.who.n && !x.q.help) x.fl = Math.max(.05, x.fl - .05 * heat * (x.q.first ? Math.min(7, odds) : Math.min(2.2, odds) * x.quick * .95)); }   // partners do not sail into a battle that they would lose
     ratio = sea[0] / sea[1];
     if (strait) {
       const S0 = C.strait; if (!strait.on && w >= S0.week && strait.u < S0.p && by[strait.by].in) { strait.on = true; news.push(['strait', strait.by]); }
@@ -79,7 +80,7 @@ export function fight(S, seed, tr = null, noise = 1) {
     for (const f of F) {
       if (!f.open) { const q = f.f.opens, go = f.f.needs ? now.in(f.f.needs) || by[f.f.needs].in : w >= q.week && f.u < q.p; if (go && !end) { f.open = true; f.week = w + 1; news.push(['front', f.f.id]); } else continue; }
       const m = f.f.hill, arm = m ? .35 : 1, dr = m ? .75 : 1, aw = m ? .5 : 1, e = m ? .65 : .5, kA = f.own.q.att ? 0 : 1, over1 = f.on.sup, over2 = f.own.sup, was = f.x;
-      const group = (part, k, cas) => { const l = Object.entries(part).map(([i, v]) => [by[i], v]).filter(([x]) => x?.in && !x.out).map(([x, v]) => [x, v * x.here * x.q.share * (x.beaten ? .15 : 1)]); let T1 = 0, fp = 0, dp = 0, q = 0; for (const [x, v] of l) { const s = x.s; T1 += s.T * v; q += s.p.q * s.T * v; fp += s.F * s.m * arm * v; dp += s.Dr * (.5 + .5 * s.m) * g.dr * dr * s.jam * v; } return { l, T: T1, fp, dp, q: T1 ? q / T1 : 1, cas: g.kc * (f.f.D < 100 ? Math.min(cas, 260) : cas) * aw, k }; };          // a short front gives work to only so many aircraft
+      const group = (part, k, cas) => { const l = Object.entries(part).map(([i, v]) => [by[i], v]).filter(([x]) => x?.in && !x.out).map(([x, v]) => [x, v * x.here * x.q.share * x.q.mass * (x.beaten ? .15 : 1)]); let T1 = 0, fp = 0, dp = 0, q = 0; for (const [x, v] of l) { const s = x.s; T1 += s.T * v; q += s.p.q * s.T * v; fp += s.F * s.m * arm * v; dp += s.Dr * (.5 + .5 * s.m) * g.dr * dr * s.jam * v; } return { l, T: T1, fp, dp, q: T1 ? q / T1 : 1, cas: g.kc * (f.f.D < 100 ? Math.min(cas, 260) : cas) * aw, k }; };          // a short front gives work to only so many aircraft
       const power = (z, T1 = z.T, more = 1) => (z.L = z.q * Math.pow(teff(T1, f.cap) + 1e-6, e) * Math.pow((z.fp + z.dp) * more + z.cas + 1e-6, 1 - e));
       const hurtBy = (z, lo, def, att) => { const rt = Math.pow(clamp(lo / (z.L * def + 1e-9), .05, 12), .8), l = Math.min(g.ct * teff(z.T, f.cap) * rt * att, .12 * z.T); for (const [x, v] of z.l) { const p = z.T ? x.s.T * v / z.T : 0; x.s.T -= l * p; x.s.cum += l * p; x.s.lost += l * p; x.lostNow = (x.lostNow || 0) + l * p; x.s.F *= 1 - clamp(.009 * rt * att, 0, .12) * Math.min(1, v); x.ground = true; if (T1of(z) > 1) x.bled = w; } f.lost[z.k] += l; };
       const inv = group(f.f.by, kA, air[kA] * .6 * over1 * over1), own = group(f.f.of, 1 - kA, air[1 - kA] * .6 * over2 * over2), at = sea[kA], de = sea[1 - kA]; f.sides = [inv, own];
@@ -106,7 +107,7 @@ export function fight(S, seed, tr = null, noise = 1) {
     }
 
     // ---- how close each nation is to giving up. Partners at its side make a nation hold on longer.
-    for (const k of [0, 1]) for (const x of G[k]) x.back = Math.min(1, G[k].reduce((t, z) => t + (z !== x ? z.here * Math.min(1, z.q.n.total / 60) : 0), 0) / 3);
+    for (const k of [0, 1]) for (const x of G[k]) x.back = Math.min(1, G[k].reduce((t, z) => t + (z !== x ? z.quick * Math.min(1, z.q.n.total / 60) : 0), 0) / 3);
     for (const x of [...G[0], ...G[1]]) {
       const s = x.s, home = !x.q.who.abroad, line = F.find(f => f.on === x && f.sides && f.sides[1].l.length > 1), others = line ? 1 - (line.sides[1].l.find(q => q[0] === x)?.[1] || 0) * s.T / Math.max(1e-6, line.sides[1].T) : 0, land = Math.max(0, ...F.filter(f => f.on === x && f.kind !== 'isle').map(f => f.x / f.D * Math.min(1, 1.3 * f.D / s.p.depth)), ...F.filter(f => f.own === x && f.back).map(f => -f.x / f.back)), army = x.ground ? strain(s) / (x.q.role || home && F.some(f => f.on === x) ? 1 + (others > .35 ? 1.5 : 0) : .55) : 0, firm = x.q.att ? 1 : .82, force = x.q.role || x.ground ? 0 : firm * Math.max(x.q.who.n * x.q.n.assets.major > 1 ? (1 - x.fl) / .95 : 0, x.A0 > 8 ? (1 - s.A / x.A0) / Math.max(.3, x.q.who.a) / 1.5 : 0);           // partners pull back once most of what they sent is lost
       if (x === D && C.goal.hold && army > 1) x.beaten = true;
@@ -123,7 +124,7 @@ export function fight(S, seed, tr = null, noise = 1) {
         if (strait?.on && x.iso === strait.by && strait.level > .3) act.push(['strait', null, 58]); if (x.here < .85 && x.q.who.abroad) act.push(['move', null, 20 + 30 * (1 - x.here)]); act.sort((a, b) => b[2] - a[2]);
       }
       tr.push({ w: w + 1, news, sea: [sea[0], sea[1]], left: [G[0], G[1]].map((l, k) => full[k] ? l.reduce((t, x) => t + x.pow * x.fl, 0) / full[k] : 0), sky, ratio, strait: strait?.on ? strait.level : 0, fronts: F.map(f => ({ id: f.f.id, open: f.open, x: f.x, D: f.D, back: f.back, dir: f.dir, r: f.r || 0, ashore: !!f.shore || f.kind !== 'sea', T: f.sides ? f.sides.map(z => z.T) : [0, 0], who: f.sides ? f.sides.map(z => z.l.filter(q => q[1] * q[0].s.T > .05).map(q => q[0].iso)) : [[], []], lost: [...f.lost], lift: f.lift || 0 })),
-        who: X.map(x => ({ in: x.in, out: x.out, here: x.here, T: x.s.T, lost: x.s.lost, A: x.s.A, fl: x.fl, D: x.s.D, M: x.s.M, S: x.s.S, m: x.s.m, hurt: x.s.hurt, hit: x.hit, sup: x.sup, shut: x.in ? x.shut || 0 : 0, sent: x.sent || 0, wall: x.wall || 0, siege: x.s.siege, long: x.s.short, c: x.c, parts: x.parts, act: x.act.map(a => [a[0], a[1], a[3]]), p: x.p })) });
+        who: X.map(x => ({ in: x.in, out: x.out, here: x.here, quick: x.quick, T: x.s.T, lost: x.s.lost, A: x.s.A, fl: x.fl, D: x.s.D, M: x.s.M, S: x.s.S, m: x.s.m, hurt: x.s.hurt, hit: x.hit, sup: x.sup, shut: x.in ? x.shut || 0 : 0, sent: x.sent || 0, wall: x.wall || 0, siege: x.s.siege, long: x.s.short, c: x.c, parts: x.parts, act: x.act.map(a => [a[0], a[1], a[3]]), p: x.p })) });
     }
     // ---- partners who have had enough leave. Occupied nations are out.
     const exits = []; for (const x of [...G[0], ...G[1]]) if (!x.q.role && x.c >= 1) { x.out = x.parts.land >= 1 ? 'taken' : 'left'; exits.push([x.out === 'taken' ? 'fallen' : 'leave', x.iso]); } if (tr && exits.length) tr.at(-1).news.push(...exits);
