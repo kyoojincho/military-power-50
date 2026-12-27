@@ -167,9 +167,20 @@ export class BattleMap {
   frontField(S) {
     const { I, g, gw, gh, md, ma, targets, pxkm } = S, land = I.r.type === 'land', kmc = g / pxkm, hx = S.hit[0] / g, hy = S.hit[1] / g, near = (i, m, r) => { const x = i % gw, y = i / gw | 0; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const X = x + a, Y = y + b; if (X >= 0 && Y >= 0 && X < gw && Y < gh && m(Y * gw + X)) return true; } return false; };
     const fw = land ? Math.max(80, I.D * 1.05) / kmc : clamp(this.most * 7, 52, 130) * this.z / g, inside = targets.filter(i => Math.hypot(i % gw - hx, (i / gw | 0) - hy) < fw); let src = inside.filter(i => near(i, land ? j => ma[j] : j => !md[j], land ? 2 : 1)); if (!src.length) src = [targets.reduce((m, i) => { const d = Math.hypot(i % gw - hx, (i / gw | 0) - hy); return d < m[0] ? [d, i] : m; }, [Infinity, targets[0]])[1]];
-    const F = new Float32Array(gw * gh).fill(Infinity), Q = [[]], step = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]]; for (const i of src) { F[i] = 0; Q[0].push(i); }
-    for (let b = 0; b < Q.length; b++) for (const i of Q[b] || []) { if (F[i] < b * .5 - .51) continue; const x = i % gw, y = i / gw | 0; for (const [dx, dy, k] of step) { const X = x + dx, Y = y + dy, j = Y * gw + X; if (X < 0 || Y < 0 || X >= gw || Y >= gh || !md[j]) continue; const d = F[i] + k; if (d < F[j] - 1e-4) { F[j] = d; const q = Math.floor(d * 2); (Q[q] ||= []).push(j); } } }
+    if (land && src.length > 1) { // only the stretch of border around the starting point: islands that lie close to the other coast are not part of the land front
+      const rest = new Set(src), first = src.reduce((m, i) => { const d = Math.hypot(i % gw - hx, (i / gw | 0) - hy); return d < m[0] ? [d, i] : m; }, [Infinity, src[0]])[1], keep = [first]; rest.delete(first);
+      for (let k = 0; k < keep.length; k++) for (const j of rest) if (Math.hypot(j % gw - keep[k] % gw, (j / gw | 0) - (keep[k] / gw | 0)) <= 5) { keep.push(j); rest.delete(j); } src = keep;
+    }
+    const step = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]], spread = (seeds, mask) => { // distance in cells, measured through this land only
+      const F = new Float32Array(gw * gh).fill(Infinity), Q = [[]]; for (const [i, v] of seeds) if (v < F[i]) { F[i] = v; (Q[Math.floor(v * 2)] ||= []).push(i); }
+      for (let b = 0; b < Q.length; b++) for (const i of Q[b] || []) { if (F[i] < b * .5 - .51) continue; const x = i % gw, y = i / gw | 0; for (const [dx, dy, k] of step) { const X = x + dx, Y = y + dy, j = Y * gw + X; if (X < 0 || Y < 0 || X >= gw || Y >= gh || !mask[j]) continue; const d = F[i] + k; if (d < F[j] - 1e-4) { F[j] = d; (Q[Math.floor(d * 2)] ||= []).push(j); } } } return F;
+    }, around = (i, r, f) => { for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const X = i % gw + a, Y = (i / gw | 0) + b; if (X >= 0 && Y >= 0 && X < gw && Y < gh) f(Y * gw + X, Math.hypot(a, b)); } };
+    const F = spread(src.map(i => { let v = 0; if (land) { v = 1.5; around(i, 2, (j, d) => { if (ma[j]) v = Math.min(v, d - .5); }); } return [i, v]; }), md); // the border itself is 0 km
+    if (land) { const seeds = []; for (const i of src) around(i, 2, (j, d) => { if (ma[j]) seeds.push([j, d - .5]); }); S.B = spread(seeds, ma); }
     const n = noise(this.seed), s = 1 / Math.max(5, I.D * .28 / kmc); for (let i = 0; i < F.length; i++) if (F[i] < Infinity) F[i] = F[i] * kmc * (1 + .34 * n((i % gw) * s, (i / gw | 0) * s)); S.F = F;
+    if (land) for (const i of src) around(i, 3, (j, d) => { // the attacker's side of the border counts as less than 0 km, so that the front starts exactly on the border
+      if (md[j]) return; const v = ma[j] ? -(d - .5) * kmc : d < 1.5 && near(j, q => ma[q], 1) ? 0 : Infinity; if (v < Infinity && (F[j] === Infinity || v > F[j])) F[j] = v;
+    });
     const dir = Math.atan2(S.homeD[1] / g - hy, S.homeD[0] / g - hx) || 0, px = -Math.sin(dir), py = Math.cos(dir), inView = src.filter(i => { const x = i % gw * g, y = (i / gw | 0) * g; return x > 34 && y > 34 && x < this.W - 34 && y < this.H - 40; }), pr = (inView.length > 5 ? inView : src).map(i => [(i % gw - hx) * px + ((i / gw | 0) - hy) * py, i]).sort((a, b) => a[0] - b[0]), span = pr.at(-1)[0] - pr[0][0], K = targets.length < 90 ? 1 : clamp(land ? Math.floor(span * g / (30 * this.z)) + 1 : 9, 1, clamp(Math.round(this.most / 2.6), 3, 9)), gapc = land ? clamp(span / K, 28 * this.z / g, 84 / g) : 28 * this.z / g, mid = land ? pr[pr.length >> 1][0] : 0; S.dir = [Math.cos(dir), Math.sin(dir)]; S.across = [px, py];
     S.axes = Array.from({ length: K }, (_, k) => { const o = mid + (k - (K - 1) / 2) * gapc, [t, i] = pr.reduce((m, q) => Math.abs(q[0] - o) < Math.abs(m[0] - o) ? q : m), miss = o - t; return { a: [i % gw + .5 + px * miss, (i / gw | 0) + .5 + py * miss], o: o + hx * px + hy * py }; });
   }
@@ -261,21 +272,33 @@ export class BattleMap {
       const d = S.im.data, F = S.F; for (let i = 0; i < F.length; i++) { d[i * 4] = S.rgb[0]; d[i * 4 + 1] = S.rgb[1]; d[i * 4 + 2] = S.rgb[2]; d[i * 4 + 3] = clamp((x - F[i]) * S.pxkm / S.g + .5, 0, 1) * 118; } S.ox.putImageData(S.im, 0, 0);
       ctx.save(); S.clip(ctx); ctx.imageSmoothingEnabled = true; ctx.drawImage(S.ov, 0, 0, S.gw * S.g, S.gh * S.g); ctx.restore();
     }
-    this.scars(S, t); if (on && S.F) frontLine(ctx, c, () => contour(S.F, S.gw, S.gh, Math.max(x, 1.5 * S.g / S.pxkm), ctx, S.g)); if (sea && (I.r.navy > .02 || !S.wide)) this.fleet(S, now, t);
+    this.scars(S, t); if (on && S.F) frontLine(ctx, c, () => contour(S.F, S.gw, S.gh, I.r.type === 'land' ? Math.max(0, x) : Math.max(x, 1.5 * S.g / S.pxkm), ctx, S.g)); if (sea && (I.r.navy > .02 || !S.wide)) this.fleet(S, now, t);
     if (!S.wide && S.axes) { const cols = this.columns(S, Math.max(0, x)); if (on) this.troops(S, cols, at, -1, t, jump, sea ? S.ships || S.from : S.homeA); this.troops(S, cols, de, 1, t, jump, S.homeD); this.settle(S, jump); } this.missiles(S, t); this.planes(S, t);
+  }
+  /** How many pixels a place lies behind the front, on land that this side holds. Below 0 when it does not hold the place. */
+  held(S, s, X, Y) {
+    const i = (Y / S.g | 0) * S.gw + (X / S.g | 0), x = S.colx * S.pxkm, F = S.F[i] * S.pxkm; if (s === this.attSide) return S.ma[i] ? x + (S.B[i] < Infinity ? S.B[i] * S.g : 900) : S.md[i] ? x - F : -1; return S.md[i] ? (F < Infinity ? F - x : 900) : -1;
   }
   /** Moves each symbol towards its place in the rows behind the front. New symbols walk up from the rear, lost ones fade. */
   troops(S, cols, s, sign, t, jump, rear) {
-    const z = this.z, list = (S.sym ||= {})[s] ||= this.slots[s].map(q => ({ ...q, on: false, x: 0, y: 0 })), mid = (cols.length - 1) / 2, use = cols.map((q, k) => [q, k]).filter(q => q[0]).sort((p, q) => Math.abs(p[1] - mid) - Math.abs(q[1] - mid)).map(q => q[0]), count = {}; let j = 0;
+    const { z, W, H } = this, list = (S.sym ||= {})[s] ||= this.slots[s].map(q => ({ ...q, on: false, x: 0, y: 0 })), mid = (cols.length - 1) / 2, use = cols.map((q, k) => [q, k]).filter(q => q[0]).sort((p, q) => Math.abs(p[1] - mid) - Math.abs(q[1] - mid)).map(q => q[0]), count = {}, firm = S.F && (s === this.defSide || S.B), set = [], lost = [], show = []; let j = 0;
     for (const u of list) {
-      const a = clamp((count[u.k] ??= this.n(s, u.k, t)) - u.i, 0, 1); u.a = a > 0 ? .34 + .66 * a : 0; if (!a) { u.on = false; continue; } const q = use[j % use.length], r = j / use.length | 0, gap = lerp(20.5, 29, Math.abs(q.ux)) * z, d = sign * (lerp(14, 19, Math.abs(q.ux)) * z + r * gap), X = q.x + q.ux * d, Y = q.y + q.uy * d; j++;
-      if (!u.on) { u.on = true; if (jump) { u.x = X; u.y = Y; } else { u.x = clamp(rear[0], 14, this.W - 14) + (hash(u.i, 5, 2) - .5) * 30; u.y = clamp(rear[1], 14, this.H - 24) + (hash(u.i, 6, 2) - .5) * 20; } } else if (jump) { u.x = X; u.y = Y; } else { u.x += (X - u.x) * .09; u.y += (Y - u.y) * .09; }
+      const a = clamp((count[u.k] ??= this.n(s, u.k, t)) - u.i, 0, 1); u.a = a > 0 ? .34 + .66 * a : 0; if (!a) { u.on = false; continue; } const q = use[j % use.length], r = j / use.length | 0, gap = lerp(20.5, 29, Math.abs(q.ux)) * z, d = sign * (lerp(14, 19, Math.abs(q.ux)) * z + r * gap), X = q.x + q.ux * d, Y = q.y + q.uy * d; j++; show.push(u);
+      if (!firm || this.held(S, s, X, Y) >= 5) { u.to = [X, Y]; set.push(u.to); } else lost.push([u, q, X, Y]);
     }
+    if (lost.length) { // no room behind this part of the front: take the nearest free place on land that this side holds
+      const w = 29 * z, h = 20.5 * z, free = (X, Y) => { for (const p of set) if (Math.abs(p[0] - X) < w && Math.abs(p[1] - Y) < h) return false; return true; }, cost = (X, Y, q) => { const b = this.held(S, s, X, Y); return b < 9 * z ? Infinity : Math.min(b, 120) + .5 * Math.hypot(X - q.x, Y - q.y); };
+      for (const [u, q, X0, Y0] of lost) {
+        let best = Infinity, at = null; for (let Y = 16; Y < H - 16; Y += 7) for (let X = 20; X < W - 20; X += 9) { const c = cost(X, Y, q); if (c < best && free(X, Y)) { best = c; at = [X, Y]; } }
+        if (u.spot) { const c = cost(...u.spot, q); if (c < best + 30 && free(...u.spot)) at = u.spot; } u.spot = at; u.to = at || [X0, Y0]; set.push(u.to);
+      }
+    }
+    for (const u of show) { const [X, Y] = u.to; if (!u.on) { u.on = true; if (jump) { u.x = X; u.y = Y; } else { u.x = clamp(rear[0], 14, W - 14) + (hash(u.i, 5, 2) - .5) * 30; u.y = clamp(rear[1], 14, H - 24) + (hash(u.i, 6, 2) - .5) * 20; } } else if (jump) { u.x = X; u.y = Y; } else { u.x += (X - u.x) * .09; u.y += (Y - u.y) * .09; } }
   }
   /** Pushes overlapping symbols apart and draws them. */
   settle(S, jump) {
-    const { ctx, c, W, H, z } = this, all = ['a', 'b'].flatMap(s => (S.sym?.[s] || []).filter(u => u.on).map(u => (u.s = s, u))), sw = 28 * z, sh = 19.5 * z;
-    for (let k = 0; k < (jump ? 40 : 4); k++) { for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const p = all[i], q = all[j], dx = q.x - p.x, dy = q.y - p.y, ox = sw - Math.abs(dx), oy = sh - Math.abs(dy); if (ox <= 0 || oy <= 0) continue; if (ox / sw < oy / sh) { const m = ox * .27 * (dx < 0 ? -1 : 1); p.x -= m; q.x += m; } else { const m = oy * .27 * (dy < 0 ? -1 : 1); p.y -= m; q.y += m; } } for (const u of all) { u.x = clamp(u.x, 15 * z + 1, W - 15 * z - 1); u.y = clamp(u.y, 11, H - 12); } }
+    const { ctx, c, W, H, z } = this, all = ['a', 'b'].flatMap(s => (S.sym?.[s] || []).filter(u => u.on).map(u => (u.s = s, u))), sw = 28 * z, sh = 19.5 * z, push = (u, a, b) => { if (S.F && (u.s === this.defSide || S.B) && this.held(S, u.s, u.x + a, u.y + b) < 0 && this.held(S, u.s, u.x, u.y) >= 0) return; u.x += a; u.y += b; };
+    for (let k = 0; k < (jump ? 40 : 4); k++) { for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const p = all[i], q = all[j], dx = q.x - p.x, dy = q.y - p.y, ox = sw - Math.abs(dx), oy = sh - Math.abs(dy); if (ox <= 0 || oy <= 0) continue; if (ox / sw < oy / sh) { const m = ox * .27 * (dx < 0 ? -1 : 1); push(p, -m, 0); push(q, m, 0); } else { const m = oy * .27 * (dy < 0 ? -1 : 1); push(p, 0, -m); push(q, 0, m); } } for (const u of all) { u.x = clamp(u.x, 15 * z + 1, W - 15 * z - 1); u.y = clamp(u.y, 11, H - 12); } }
     for (const u of all) unit(ctx, c, u.x, u.y, u.s, u.k, u.a, z);
   }
   /** Damage that strikes have left. Repaired places fade to a faint trace. */
