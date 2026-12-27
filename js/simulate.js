@@ -180,10 +180,12 @@ function look(e, go) {
   $('#stop', root).innerHTML = `<div class="ah"><div><small>${at(e.w)}. ${place}</small><h3>${esc(S1.title)}</h3></div><button type="button" class="btn" data-go="1">Continue</button></div><div class="sg"><p>${esc(S1.text)}</p>
     <table class="ft"><thead><tr><th scope="col">${S.opt.weeks > 52 && S1.from ? 'Last stop → now' : S1.from ? `Week ${S1.from} → ${e.w}` : `Start → week ${e.w}`}</th><th scope="col"><i class="sym a"></i>${esc(A.name)}</th><th scope="col"><i class="sym b"></i>${esc(B.name)}</th></tr></thead><tbody>${S1.facts.map(([l, a0, a1, b0, b1]) => `<tr><th scope="row">${l}</th>${[[a0, a1], [b0, b1]].map(([u, v]) => `<td>${u === v ? `<b>${esc(v)}</b>` : `<span>${esc(u)} →</span> <b>${esc(v)}</b>`}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="nx"><b>What follows.</b> ${esc(S1.next)}</p></div><div class="sf">${e.y ? `<button type="button" class="whyb" data-ev="${run.ev.indexOf(e)}">Why?</button>` : ''}<label class="sw"><input type="checkbox"${stops ? ' checked' : ''}><span>Stop at key moments</span></label></div>`;
-  $('#theatre', root).classList.add('stopping'); $('#stop', root).focus({ preventScroll: true }); button(); if (still.matches) { t = e.w; stop.show = { ...S1.focus, tick: 1.4, calm: true }; frameNow(); } else requestAnimationFrame(replay);
+  $('#theatre', root).classList.add('stopping'); trim(); $('#stop', root).focus({ preventScroll: true }); button(); if (still.matches) { t = e.w; stop.show = { ...S1.focus, tick: 1.4, calm: true }; frameNow(); } else requestAnimationFrame(replay);
   if (e.w > n) t = n;
 }
 /** Plays the weeks before the moment in slow motion. Then the scene stays alive until the reader goes on. */
+/** On a small screen the card leaves out the least important rows, so that map and card fit together. */
+function trim() { if (innerWidth >= 700) return; const box = $('#stop', root), top = $('#theatre', root).getBoundingClientRect().top, l = $$('tbody tr', box); while (l.length > 1 && box.getBoundingClientRect().bottom - top > ruler.offsetHeight - 8) l.splice(-2, 1)[0].remove(); }
 function replay(now) {
   if (!stop || root.hidden) return; const q = stop; q.t0 ||= now; const s = (now - q.t0) / 1000, u = Math.min(1, s / 3.6), T = Math.min(run.T.length - .001, q.e.w); t = q.a + (T - q.a) * u * u * (3 - 2 * u); q.show.tick = s; frameNow(); if (s < 90) requestAnimationFrame(replay);
 }

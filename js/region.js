@@ -43,9 +43,9 @@ export function fight(S, seed, tr = null, noise = 1) {
 
   for (let w = 0; w < W && !end; w++) {
     const y = kit.years(w), news = [];
-    // ---- who joins, and how much has arrived
+    // ---- who joins, and how much has arrived. No government decides on the first day, so nobody joins in the first week.
     const now = { in: i => by[i]?.in && !by[i].out, struck: i => struck.has(i) && w > 0, deep: deep(), close: Math.max(0, ...F.filter(f => f.on === D).map(f => f.x / f.D)), fall: D.c };
-    for (const x of X) if (!x.in && !x.out && !x.q.help) { const from = Math.max(0, (x.q.who.after || 0) + (C.late?.[x.iso] || 0) - (warned ? 2 : 0)); if (w >= from && x.u < (x.p = willing(S, x.q, now))) { x.in = true; x.since = w; news.push(['join', x.iso]); if (!C.start?.includes(x.iso)) spread = true; } }
+    for (const x of X) if (!x.in && !x.out && !x.q.help) { const from = Math.max(1, (x.q.who.after || 0) + (C.late?.[x.iso] || 0) - (warned ? 2 : 0)); if (w >= from && x.u < (x.p = willing(S, x.q, now))) { x.in = true; x.since = w; news.push(['join', x.iso]); if (!C.start?.includes(x.iso)) spread = true; } }
     // aircraft need bases that are close enough: without the host nation, only a part of the partner's forces can take part
     for (const x of X) { const ramp = x.q.who.ramp || 1, k = x.q.first ? 1 : clamp((w - x.since + 1 + (warned ? ramp * .4 : 0)) / ramp, .12, 1); const host = x.q.who.base; x.here = x.in && !x.out ? k * (host && !now.in(host[0]) ? host[1] : 1) : 0; x.act = []; }
     const G = [side(true), side(false)], heat = C.calm && !spread ? C.calm : limited ? .7 : 1;                         // a quarrel stays small until others join

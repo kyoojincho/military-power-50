@@ -90,7 +90,7 @@ export default {
     ],
     down: [
       "The army depends on reservists, who cannot leave their jobs for years.",
-      "Israel loses most match-ups against the nations ranked close to it, because open land battles reward larger armies.",
+      "Israel loses most match-ups against nations of a similar rank, because open land battles reward larger armies.",
       "Interceptors run out sooner than an enemy’s cheap drones and missiles."
     ],
     allies: [
@@ -155,7 +155,7 @@ export default {
   },
   KOR: {
     capital: "Seoul", at: [126.98,37.57], region: "East Asia",
-    why: "Only China and the United States have more modern, working tank and artillery power than South Korea, and Korean factories make shells quickly. South Korea wins most match-ups against the nations ranked close to it. The score is held down by a lack of recent combat, a small drone force and a fast-shrinking number of young men.",
+    why: "Only China and the United States have more modern, working tank and artillery power than South Korea, and Korean factories make shells quickly. South Korea wins most match-ups against nations of a similar rank. The score is held down by a lack of recent combat, a small drone force and a fast-shrinking number of young men.",
     up: [
       "Usable ground firepower ranks third in the world in this count.",
       "Korean firms build tanks, howitzers, missiles, jets and warships, and export them.",
@@ -706,7 +706,7 @@ export default {
       "Upkeep and training are among the best in the world."
     ],
     down: [
-      "Alone, Sweden rarely wins a match-up against a nation ranked close to it.",
+      "Alone, Sweden rarely wins a match-up against a nation of a similar rank.",
       "The active force is about 15,000.",
       "Sweden has not fought a war for two centuries."
     ],
@@ -770,7 +770,7 @@ export default {
     up: [
       "Every Norwegian fighter jet is an F-35.",
       "Norwegian missiles and air defence systems are used around the world.",
-      "Norway exports seven times as much energy as it uses."
+      "Norway exports seven times the energy used at home."
     ],
     down: [
       "The army has fewer than 40 tanks for a very long country.",
@@ -988,7 +988,7 @@ export default {
     down: [
       "Chile has not fought another state since 1883.",
       "62% of the energy is imported.",
-      "The country is long and narrow, which makes it hard to defend in depth."
+      "The country is long and narrow, which makes a defence in depth hard."
     ],
     allies: [
       ["Rio Treaty, states of the Americas", "pact", "Inter-American Treaty of Reciprocal Assistance, 1947. An attack on one is an attack on all.", "The treaty has never led to a joint defence of South America.", 15],
@@ -1163,7 +1163,7 @@ export default {
     ],
     allies: [
       ["Collective Security Treaty Organization", "pact", "Belarus, Kazakhstan, Kyrgyzstan, Russia and Tajikistan, 1992. Armenia has frozen its part.", "Russian-led troops came to Kazakhstan for about two weeks during unrest in January 2022. Members avoid each other’s wars with other states.", 35],
-      ["China", "partner", "No defence treaty.", "China is a main trading partner and has said that it supports Kazakhstan’s independence and borders.", 5],
+      ["China", "partner", "No defence treaty.", "China is a main trading partner and has declared support for Kazakhstan’s independence and borders.", 5],
       ["Türkiye", "partner", "Organization of Turkic States and arms cooperation.", "Kazakhstan has agreed to make Turkish drones at home.", 5]
     ],
     src: [],
