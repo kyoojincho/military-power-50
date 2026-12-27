@@ -11,7 +11,7 @@ import { jobs } from './worker.js';
 const RUNS = 400, SPEEDS = [.25, .5, 1, 2, 4], still = matchMedia('(prefers-reduced-motion: reduce)');
 const FAMOUS = [['KOR', 'PRK', { field: 'attackB' }], ['CHN', 'TWN', { field: 'attackA', help: true }], ['IND', 'PAK', { field: 'attackA', weeks: 26 }], ['RUS', 'UKR', { field: 'attackA', help: true }], ['ISR', 'IRN', { field: 'attackA' }], ['USA', 'CHN', { field: 'sea', weeks: 26 }], ['GRC', 'TUR', { field: 'sea', weeks: 26 }], ['DZA', 'MAR', { field: 'attackA' }]];
 const DEFAULT = { field: 'plains', weeks: 52, first: null, help: false, drones: 1, nuclear: true };
-let D, root, map, atlas, A, B, opt = { ...DEFAULT }, S = null, run = null, t = 0, playing = false, speed = 1, lastTime = 0, pairKey = '', job = 0, calls = 0, worker, seenWeek = -1, asked = null; const waiting = new Map();
+let D, root, map, atlas, A, B, opt = { ...DEFAULT }, S = null, run = null, t = 0, playing = false, speed = 1, lastTime = 0, pairKey = '', job = 0, calls = 0, worker, seenWeek = -1, asked = null, held = 0; const waiting = new Map();
 
 export async function simulate(el, data, isoA, isoB) {
   D = data; root = el; const fresh = !map; if (fresh) build();
@@ -71,6 +71,8 @@ function build() {
   $('#sl', root).addEventListener('input', e => { pause(); if (asked?.ev) shut(false); t = +e.target.value; frameNow(); }); $$('.sp button', root).forEach(b => b.addEventListener('click', () => { speed = +b.dataset.x; $$('.sp button', root).forEach(x => x.setAttribute('aria-pressed', x === b)); }));
   $('#result', root).addEventListener('click', e => { const b = e.target.closest('[data-end],[data-again],[data-field]'); if (!b) return; if (b.dataset.field) { opt.field = b.dataset.field; setup().then(() => go()); return; } const r = b.dataset.end ? S.ends.find(q => q.key === b.dataset.end) : null, seed = r ? r.runs[Math.floor(Math.random() * r.runs.length)][0] : S.odds.runs[Math.floor(Math.random() * RUNS)][0]; show(seed); });
   $('#board', root).addEventListener('click', e => { const b = e.target.closest('[data-why],[data-ev],.x'); if (!b) return; if (b.classList.contains('x')) shut(); else if (b.dataset.ev) { const ev = run.ev[b.dataset.ev]; open(ev.y[0], b, ev); } else open(b.dataset.why, b); });
+  $('#board', root).addEventListener('pointerdown', e => { if (!e.button && e.target.closest('.b2,.whyb')) held = performance.now() + 4000; }); // the war stands still while a finger rests on a number or on "Why?"
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (held) held = performance.now() + 250; });
   $('#board', root).addEventListener('keydown', e => { if (e.key === 'Escape' && asked) shut(); });
   let w0 = 0; const st = $('.stage', root); new ResizeObserver(() => { const w = st.clientWidth; if (w && w !== w0) { w0 = w; redraw(); } }).observe(st);
   addEventListener('resize', () => { if (run && !asked && st.clientWidth === w0 && Math.abs(room() - st.offsetHeight) > 24) redraw(); });
@@ -131,13 +133,16 @@ function button() { const b = $('#pp', root); b.innerHTML = icon(playing); b.set
 function start() { playing = true; lastTime = 0; button(); requestAnimationFrame(loop); }
 function pause() { playing = false; if (map) button(); }
 function loop(now) {
-  if (!playing || !run) return; if (root.hidden) return pause(); const n = run.T.length, ms = n > 52 ? (16000 + (n - 52) * 50) / n : Math.min(1100, Math.max(330, 16000 / n)), dt = lastTime ? Math.min(60, now - lastTime) : 0; lastTime = now; t = Math.min(n, t + dt * speed / ms); frameNow();
+  if (!playing || !run) return; if (root.hidden) return pause(); if (held > now) { lastTime = 0; return requestAnimationFrame(loop); } const n = run.T.length, ms = n > 52 ? (16000 + (n - 52) * 50) / n : Math.min(1100, Math.max(330, 16000 / n)), dt = lastTime ? Math.min(60, now - lastTime) : 0; lastTime = now; t = Math.min(n, t + dt * speed / ms); frameNow();
   if (t >= n) { pause(); finish(); } else requestAnimationFrame(loop);
 }
 function frameNow() {
   if (!run || !$('.stage', root).clientWidth) return; map.render(t); const n = run.T.length, w = Math.min(n, Math.ceil(t)), sl = $('#sl', root); sl.value = t; sl.style.setProperty('--x', t / n); if (w === seenWeek) return; seenWeek = w;
   const len = S.opt.weeks, now = w ? when(w, len) : 'Start'; $('#wk', root).textContent = now; sl.setAttribute('aria-valuetext', now); bars(false, w); if (asked && !asked.ev) answer(); if (run.preview) return;
-  const i = run.ev.findLastIndex(e => e.w <= w && !e.end), e = run.ev[i]; if (e && t < n) $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>${when(e.w, len)}</b> ` : ''}${esc(e.b || e.t)}</p>${e.y ? `<button type="button" class="whyb" data-ev="${i}" aria-label="Why? ${esc(e.b || e.t)}">Why?</button>` : ''}`; else return; const p = $('#now p', root); if (p.scrollHeight > p.clientHeight + 2) p.classList.add('sm');
+  const i = run.ev.findLastIndex(e => e.w <= w && !e.end), e = run.ev[i]; if (!e || t >= n) return; let p = $('#now p', root);
+  if (p?.ev !== e) { // the line is rebuilt only when the event changes, so that the "Why?" button never vanishes under a finger
+    $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>${when(e.w, len)}</b> ` : ''}${esc(e.b || e.t)}</p>${e.y ? `<button type="button" class="whyb" data-ev="${i}" aria-label="Why? ${esc(e.b || e.t)}">Why?</button>` : ''}`; p = $('#now p', root); p.ev = e; }
+  p.classList.remove('sm'); if (p.scrollHeight > p.clientHeight + 2) p.classList.add('sm');
 }
 function finish() {
   const r = outcome(S, run.z); $('#theatre', root).classList.add('ended'); $('#now', root).innerHTML = `<div class="done ${run.z.win || 'n'}"><strong>${esc(r.head)}</strong><button type="button" class="btn" id="why">See why</button></div>`; const h = $('#now strong', root); if (h.offsetHeight > $('#now', root).clientHeight - 2) h.classList.add('sm'); $('#why', root).addEventListener('click', () => { const q = $('#result', root); q.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' }); q.focus({ preventScroll: true }); }); result(); $('#result', root).hidden = false;
@@ -179,7 +184,7 @@ function bars(first, w = 0) {
 
 // ---------- why? ----------
 /** Opens the explanation of a number or of a key moment in the place of the numbers. The war waits until it is closed. */
-function open(topic, from, ev = null) { const resume = playing || asked?.resume; pause(); asked = { topic, ev, resume, back: from.dataset.why ? `[data-why="${topic}"]` : '.whyb' }; answer(); $('#board', root).classList.add('asking'); $('#ask', root).focus({ preventScroll: true }); }
+function open(topic, from, ev = null) { held = 0; const resume = playing || asked?.resume; pause(); asked = { topic, ev, resume, back: from.dataset.why ? `[data-why="${topic}"]` : '.whyb' }; answer(); $('#board', root).classList.add('asking'); $('#ask', root).focus({ preventScroll: true }); }
 function shut(go = true) { if (!asked) return; const { resume, back } = asked; asked = null; $('#board', root).classList.remove('asking'); if (!go) return; $(back, root)?.focus({ preventScroll: true }); if (resume && t < run.T.length) start(); }
 function answer() {
   const { topic, ev } = asked, w = ev ? ev.w : Math.min(run.T.length, Math.ceil(t)), q = reason(S, run, topic, w), side = ev?.y[1]; if (side) q.blocks.sort((a, b) => (b.c === side) - (a.c === side));
