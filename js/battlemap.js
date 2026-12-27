@@ -73,12 +73,12 @@ export class BattleMap {
     this.has = k => top(k) > .05 * one[k] && top(k) > .01; this.most = Math.max(...['a', 'b'].map(s => ['men', 'arm', 'dro'].reduce((m, k) => m + Math.ceil(Math.max(get[s][k]({}), ...T.map(get[s][k])) / one[k]), 0)), 1);
     this.slots = Object.fromEntries(['a', 'b'].map(s => [s, ['men', 'arm', 'dro'].flatMap(k => { const m = Math.ceil(Math.max(get[s][k]({}), ...T.map(get[s][k])) / one[k]); return Array.from({ length: Math.min(m, 14) }, (_, i) => ({ k, i, at: (i + .5) / m })); }).sort((p, q) => p.at - q.at)]));
   }
-  /** Entries for the key under the map: only what this war shows. */
+  /** Entries for the key: only what this war shows. `amount` is what one symbol stands for. */
   key() {
     const o = this.one, f = this.war.field, real = this.real, n = x => Math.round(x).toLocaleString('en-CA'), out = [], s = real ? this.attSide : 'a', peak = real ? this.scenes.some(S => S.peaks) : false;
-    if (this.has('men')) out.push(['men', `${n(o.men * 1000)} soldiers`]); if (this.has('arm')) out.push(['arm', `${n(o.arm)} tanks and guns`]); if (this.has('dro')) out.push(['dro', `Drones worth ${n(o.dro)} tanks`]); if (this.has('air')) out.push(['air', o.air === 1 ? '1 aircraft' : `${n(o.air)} aircraft`]); if (this.has('sea')) out.push(['sea', o.sea === 1 ? '1 warship' : `${n(o.sea)} warships`]);
+    if (this.has('men')) out.push(['men', `${n(o.men * 1000)} soldiers`, n(o.men * 1000)]); if (this.has('arm')) out.push(['arm', `${n(o.arm)} tanks and guns`, n(o.arm)]); if (this.has('dro')) out.push(['dro', `Drones worth ${n(o.dro)} tanks`, n(o.dro)]); if (this.has('air')) out.push(['air', o.air === 1 ? '1 aircraft' : `${n(o.air)} aircraft`, n(o.air)]); if (this.has('sea')) out.push(['sea', o.sea === 1 ? '1 warship' : `${n(o.sea)} warships`, n(o.sea)]);
     out.push(['hit', 'Strike that hits'], ['shot', 'Strike shot down']); if (f !== 'sea') out.push(['burn', 'Strike damage']); if (f !== 'sea') out.push(['front', 'Front line']); if (real) out.push(['taken', 'Land taken']); out.push(['capital', 'Capital city']); if (peak) out.push(['peaks', 'Mountains']);
-    return out.map(([type, text]) => ({ type, text, side: s }));
+    return out.map(([type, text, amount]) => ({ type, text, amount, side: s }));
   }
 
   // ---------- real map ----------
@@ -111,7 +111,7 @@ export class BattleMap {
   }
   /** A map view that holds all given points, with room for names at the edges. */
   view(pts) {
-    const { W, H } = this, pad = W > 560 ? [[58, 46], [W - 58, H - 52]] : [[38, 42], [W - 38, H - 46]], mp = { type: 'MultiPoint', coordinates: pts }, mk = c => d3.geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).precision(.5); let c = d3.geoCentroid(mp), p;
+    const { W, H } = this, pad = W > 560 ? [[58, 46], [W - 58, H - 52]] : H > 300 ? [[38, 42], [W - 38, H - 46]] : [[34, 30], [W - 34, H - 34]], mp = { type: 'MultiPoint', coordinates: pts }, mk = c => d3.geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).precision(.5); let c = d3.geoCentroid(mp), p;
     for (let i = 0; i < 4; i++) { p = mk(c).fitExtent(pad, mp); c = p.invert([W / 2, H / 2]); } p = mk(c).scale(Math.min(p.scale(), 60000)).translate([W / 2, H / 2]); const half = Math.hypot(W, H) / 2 / p.scale(); p.clipAngle(Math.min(175, half / RAD + 4)); p.centre = c; p.half = half * R; return p;
   }
   realScene(proj, I) {
@@ -143,9 +143,11 @@ export class BattleMap {
   names(x, S) {
     const { W, H, c } = this, I = S.I, box = [], hits = (a, b, w, h) => box.some(q => a < q[0] + q[2] && q[0] < a + w && b < q[1] + q[3] && q[1] < b + h), low = this.W > 560 ? 0 : 1; S.caps = []; S.tag = {};
     const spot = (q, name, r, font, h) => { x.font = font; const w = x.measureText(name).width; for (const [dx, dy] of [[r + 5, h * .36], [-r - 5 - w, h * .36], [-w / 2, -r - 6], [-w / 2, r + h]]) { const X = q[0] + dx, Y = q[1] + dy; if (X < 5 || X + w > W - 5 || Y - h < 4 || Y > H - 6 || (!S.wide && X < 130 && Y > H - 34) || hits(X - 2, Y - h, w + 4, h + 4)) continue; box.push([X - 2, Y - h, w + 4, h + 4], [q[0] - r - 1, q[1] - r - 1, r * 2 + 2, r * 2 + 2]); return [X, Y]; } return null; };
+    for (const q of [S.capD, S.capA]) if (q) box.push([q[0] - 7, q[1] - 7, 14, 14]);
     for (const [q, n, s] of [[S.capD, I.def, this.defSide], [S.capA, I.att, this.attSide]]) if (q) { const at = spot(q, n.capital, 7, '680 14px Archivo, sans-serif', 14) || [q[0] + 12, q[1] + 5]; S.caps.push({ x: q[0], y: q[1], lx: at[0], ly: at[1], name: n.capital, side: s, own: n === I.def ? 'd' : 'a' }); }
     if (!S.wide) for (const [q, n, s, at] of [[S.capD, I.def, this.defSide, S.homeD], [S.capA, I.att, this.attSide, S.homeA]]) if (!q) { // the capital lies outside the view: point to it
-      const km = Math.round(dist(I.hit, n.at) / (dist(I.hit, n.at) > 1000 ? 100 : 10)) * (dist(I.hit, n.at) > 1000 ? 100 : 10), name = `${n.capital}, ${km >= 1000 ? `${Math.floor(km / 1000)},${String(km % 1000).padStart(3, '0')}` : km} km`, a = Math.atan2(at[1] - H / 2, at[0] - W / 2); x.font = '680 13px Archivo, sans-serif'; const w = x.measureText(name).width, X = clamp(at[0] - Math.cos(a) * 16, 6 + w / 2 + 14, W - 6 - w / 2 - 14), Y = clamp(at[1] - Math.sin(a) * 14, 20, H - 40); box.push([X - w / 2 - 18, Y - 14, w + 36, 22]); S.caps.push({ far: true, x: X, y: Y, w, a, name, side: s }); }
+      const km = Math.round(dist(I.hit, n.at) / (dist(I.hit, n.at) > 1000 ? 100 : 10)) * (dist(I.hit, n.at) > 1000 ? 100 : 10), name = `${n.capital}, ${km >= 1000 ? `${Math.floor(km / 1000)},${String(km % 1000).padStart(3, '0')}` : km} km`, a = Math.atan2(at[1] - H / 2, at[0] - W / 2); x.font = '680 13px Archivo, sans-serif'; const w = x.measureText(name).width, fit = (u, v) => [clamp(u, 6 + w / 2 + 14, W - 6 - w / 2 - 14), clamp(v, 20, H - 40)], [X0, Y0] = fit(at[0] - Math.cos(a) * 16, at[1] - Math.sin(a) * 14), around = []; for (let v = -96; v <= 96; v += 8) for (let u = -220; u <= 220; u += 20) around.push([u, v]); around.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+      const [X, Y] = around.map(([u, v]) => fit(X0 + u, Y0 + v)).find(([u, v]) => !hits(u - w / 2 - 18, v - 14, w + 36, 22)) || [X0, Y0]; box.push([X - w / 2 - 18, Y - 14, w + 36, 22]); S.caps.push({ far: true, x: X, y: Y, w, a, name, side: s }); }
     if (S.axes) for (const a of S.axes) box.push([a.a[0] * S.g - 32, a.a[1] * S.g - 32, 64, 64]);
     const crowd = [S.hit, ...(S.axes || []).map(a => [a.a[0] * S.g, a.a[1] * S.g])], away = (X, Y) => Math.min(...crowd.map(q => Math.hypot(X - q[0], Y - q[1])));
     for (const [m, n, s] of [[S.md, I.def, this.defSide], [S.ma, I.att, this.attSide]]) { // the country name goes where its land is widest and the front is far
@@ -253,7 +255,7 @@ export class BattleMap {
     const { ctx, W, H, dpr } = this, T = this.war.trace, n = T.length, t = clamp(week, 0, n), i = Math.min(n - 1, Math.floor(t)), f = t >= n ? 1 : t - i, now = T[i], before = T[i - 1], x = lerp(before ? before.x || 0 : 0, now.x || 0, ease(f)); this.week = week;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; const landed = now.landed || (this.war.end.how === 'thrown' && i >= n - 1), S = this.scenes[1] && landed ? this.scenes[1] : this.scenes[0];
     const last = this.last, jump = !last || last.S !== S || t < last.t || t - last.t > 1.5 * this.beat; this.last = { S, t }; ctx.drawImage(S.base, 0, 0, W, H);
-    if (S.kind === 'land') this.drawLand(S, x, t, jump); else if (S.kind === 'sea') this.drawSea(S, t); else this.drawReal(S, x, now, t, landed, jump); this.labels(S, x, i); this.drawScale(S);
+    if (S.kind === 'land') this.drawLand(S, x, t, jump); else if (S.kind === 'sea') this.drawSea(S, t); else this.drawReal(S, x, now, t, landed, jump); this.labels(S, x, Math.max(0, Math.ceil(t) - 1)); this.drawScale(S);
   }
   drawLand(S, x, t, jump) {
     const { ctx, W, H, c } = this, X = y => W / 2 + (x + S.n(y * .016, 3) * 14 + S.n(y * .05, t / this.beat * .12) * 4) * S.pk, line = () => { for (let y = -4; y <= H + 4; y += 6) y < 0 ? ctx.moveTo(X(y), y) : ctx.lineTo(X(y), y); };

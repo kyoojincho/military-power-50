@@ -33,6 +33,11 @@ export function cross(x, c, X, Y, alpha = 1, r = 4.5) { x.save(); x.globalAlpha 
 export function peaks(x, c, pts) { x.strokeStyle = c.contour; x.lineWidth = 1.1; x.beginPath(); for (const [u, v, h] of pts) { x.moveTo(u - h, v + h * .8); x.lineTo(u, v - h * .6); x.lineTo(u + h, v + h * .8); } x.stroke(); }
 export function frontLine(x, c, trace) { x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = c.paper; x.lineWidth = 6; x.beginPath(); trace(); x.stroke(); x.strokeStyle = c.ink; x.lineWidth = 2.8; x.beginPath(); trace(); x.stroke(); }
 
+/** One symbol in the colour of the text, 26 by 18 pixels, for the closed key. It stands for both sides. */
+export function smallIcon(canvas, type, c) {
+  const k = Math.min(3, window.devicePixelRatio || 1); canvas.width = 26 * k; canvas.height = 18 * k; const x = canvas.getContext('2d'), both = { ...c, a: c.ink }; x.setTransform(k, 0, 0, k, 13 * k, 9 * k);
+  if (type === 'air') plane(x, both, 1, 0, 0, 'a', 1, .98); else if (type === 'sea') ship(x, both, 0, 2, 'a', 1, .86); else unit(x, both, 0, 0, 'a', type, 1, .84);
+}
 /** Draws one entry of the key on its own small canvas, 46 by 26 pixels. */
 export function keyIcon(canvas, type, c, side = 'a') {
   const k = Math.min(3, window.devicePixelRatio || 1); canvas.width = 46 * k; canvas.height = 26 * k; const x = canvas.getContext('2d'); x.setTransform(k, 0, 0, k, 23 * k, 13 * k); const curve = (to) => { x.strokeStyle = c[side]; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(-19, 8); x.quadraticCurveTo(-4, -13, to, 1); x.stroke(); };

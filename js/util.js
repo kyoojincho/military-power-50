@@ -1,7 +1,5 @@
 // Data loading, wording and small helpers shared by all views.
 export const $ = (s, r = document) => r.querySelector(s);
-/** Height of the part of the header that stays on screen while scrolling. */
-export const stuck = () => { const h = document.querySelector('.top'); return h.offsetHeight + Math.min(0, parseFloat(getComputedStyle(h).top) || 0); };
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /** Safe text for the page. A number and “km” stay on one line. */
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).replace(/(\d) km\b/g, '$1\u00a0km');

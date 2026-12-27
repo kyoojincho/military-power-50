@@ -1,5 +1,6 @@
 // Router: #ranking, #method, #nation-kor, #simulate, #simulate-kor-prk, #regional
 import { $, $$, loadNations } from './util.js';
+import { shy } from './header.js';
 import { ranking } from './ranking.js';
 import { nation } from './nation.js';
 import { simulate } from './simulate.js';
@@ -11,7 +12,7 @@ async function route() {
   if (last) seen[last] = window.scrollY; if (view === 'nation' && last && last !== 'nation') origin = lastHash;       // Back returns to the page that led to the nation, at the same place
   const back = last === 'nation' && view !== 'nation' && location.hash === origin;
   if (view === 'nation' && !(D.by[iso]?.rank <= 50)) { location.replace('#ranking'); return; }
-  views.forEach(x => { $('#v-' + x).hidden = x !== view; }); document.title = 'Military Power 50';
+  views.forEach(x => { $('#v-' + x).hidden = x !== view; }); shy(view === 'simulate'); document.title = 'Military Power 50';
   $$('.top nav a').forEach(l => l.dataset.v === (view === 'nation' ? 'ranking' : view) ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current'));
   if (view === 'ranking') { if (!done.ranking) { done.ranking = 1; await ranking($('#v-ranking'), D); } if (m && !back) $('#method').scrollIntoView(); else window.scrollTo(0, last && last !== 'ranking' ? seen.ranking || 0 : 0); }
   if (view === 'nation') { nation($('#v-nation'), D, iso); const b = $('#back'); b.setAttribute('aria-label', origin.startsWith('#simulate') ? 'Back to the war' : 'Back to the ranking'); b.addEventListener('click', () => { location.hash = origin; }); window.scrollTo(0, 0); }

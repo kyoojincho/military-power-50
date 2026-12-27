@@ -2,9 +2,9 @@
 import { the, The, num, pct, list } from './util.js';
 import { odds, shock, offset } from './engine.js';
 
-const pos = n => the(n) + (/s$/.test(n.name) ? '’' : '’s'), cap = s => s[0].toUpperCase() + s.slice(1), Pos = n => cap(pos(n));
+export const pos = n => the(n) + (/s$/.test(n.name) ? '’' : '’s'); const cap = s => s[0].toUpperCase() + s.slice(1); export const Pos = n => cap(pos(n));
 const round = x => x >= 1000 ? Math.round(x / 100) * 100 : x >= 200 ? Math.round(x / 10) * 10 : x >= 20 ? Math.round(x / 5) * 5 : Math.round(x);
-const k = x => { const v = x * 1000; return num(v >= 100000 ? Math.round(v / 10000) * 10000 : v >= 10000 ? Math.round(v / 1000) * 1000 : Math.round(v / 100) * 100); };   // thousands of soldiers, rounded
+export const k = x => { const v = x * 1000; return num(v >= 100000 ? Math.round(v / 10000) * 10000 : v >= 10000 ? Math.round(v / 1000) * 1000 : Math.round(v / 100) * 100); };   // thousands of soldiers, rounded
 const months = m => m === 1 ? 'one month' : `${m} months`;
 /** A length of time in words, such as "9 weeks", "about 8 months" or "2 years and 3 months". */
 export const span = w => { if (w === 13) return 'three months'; if (w === 26) return 'six months'; if (w <= 16) return w === 1 ? 'one week' : `${w} weeks`; if (w < 50) return `about ${months(Math.round(w / 4.35))}`; let y = Math.floor(w / 52), m = Math.round(w % 52 / 4.35); if (m === 12 || y === 0) { y++; m = 0; } return (y === 1 ? 'a year' : `${{ 2: 'two', 3: 'three', 4: 'four', 5: 'five' }[y] || y} years`) + (m ? ` and ${months(m)}` : ''); };
@@ -52,31 +52,31 @@ export function endings(s, runs) {
   return [...m.values()].map(e => { e.runs.sort((p, q) => p[1].week - q[1].week || Math.abs(p[1].x || 0) - Math.abs(q[1].x || 0) || (p[1].dmg || 0) - (q[1].dmg || 0)); const n = e.runs.length, half = e.runs.slice(n >> 2, n - (n >> 2)), typical = half.map(q => [offset(s, q[0]), q]).sort((p, q) => p[0] - q[0])[0][1]; return { ...e, seed: typical[0], typical: typical[1], share: e.runs.length / runs.length, label: label(e.z), side: e.z.how === 'nuclear' ? 'nuke' : e.z.win || 'none' }; }).sort((p, q) => q.share - p.share);
 }
 
-/** What happened when, for the line below the map and the list in the explanation. */
+/** What happened when. Each event: week w, side s, text t, a shorter text b for the line below the map, and y = [topic, side], the question that explains it (see why.js). */
 export function events(s, T, z) {
   const { A, B, opt: o } = s, f = o.field, real = isReal(f), { at, de, a: ia, b: ib } = roles(A, B, f), N = { a: at, b: de }, I = { a: ia, b: ib }, r = f === 'attackB' ? s.rba : s.rab, S0 = T.start, out = [], done = new Set();
-  const add = (w, side, t, p = 1) => out.push({ w, s: side ? I[side] : null, t, p }), once = (key, fn) => { if (!done.has(key)) { done.add(key); fn(); } };
+  const add = (w, side, t, p = 1, y = null, b = null) => out.push({ w, s: side ? I[side] : null, t, p, y: y && [y, y === 'dmg' ? ib : side ? I[side] : null], b }), once = (key, fn) => { if (!done.has(key)) { done.add(key); fn(); } };
   if (o.first && !real) { const X = o.first === 'A' ? A : B, Y = X === A ? B : A; out.push({ w: 0, s: o.first, t: `${The(X)} strikes first. ${The(Y)} loses about ${pct(shock(X === A ? s.pa : s.pb, X === A ? s.pb : s.pa))} of its aircraft and air defences on the ground.`, p: 9 }); }
   else add(0, real ? 'a' : null, f === 'sea' ? 'Two fleets, with aircraft and missiles behind them, fight for control of the water.' : !real ? 'The two armies meet head on.' : r.type === 'land' ? `${Pos(at)} army crosses the border.` : r.navy + r.air + r.missile < .1 ? `${The(at)} is about ${num(round(r.d))} km away. Very little of its strength can get there.` : `${The(at)} sends ${list([r.navy > .05 && 'ships', r.air > .05 && 'aircraft', r.missile > .05 && 'missiles'].filter(Boolean))}${r.type === 'far' ? ` across about ${num(round(r.d))} km` : ' across the water'}.`, 9);
   T.forEach((t, i) => {
-    if (f === 'sea') { for (const [c, v, v0] of [['a', t.sx, t.sx0], ['b', t.sy, t.sy0]]) for (const [q, w] of [[.5, 'half'], [.75, 'a quarter']]) if (v / v0 < q) once(c + q, () => { done.add(c + .75); add(t.w, c, `${The(N[c])} has lost ${w} of its strength at sea.`, q < .6 ? 3 : 1); }); return; }
+    if (f === 'sea') { for (const [c, v, v0] of [['a', t.sx, t.sx0], ['b', t.sy, t.sy0]]) for (const [q, w] of [[.5, 'half'], [.75, 'a quarter']]) if (v / v0 < q) once(c + q, () => { done.add(c + .75); add(t.w, c, `${The(N[c])} has lost ${w} of its strength at sea.`, q < .6 ? 3 : 1, 'ships'); }); return; }
     const nx = T[i + 1] || t;
     for (const c of ['a', 'b']) {
       const v = t[c], n = N[c], z0 = S0[c];
-      if (v.sup > .7 && nx[c].sup > .7) once('sky' + c, () => add(t.w, c, `${The(n)} wins control of the sky.`, 4)); else if (v.sup < .5 && done.has('sky' + c)) once('lost' + c, () => add(t.w, c, `${The(n)} loses control of the sky again.`, 3));
-      if (z0.A >= 12 && v.A < z0.A * .5) once('air' + c, () => add(t.w, c, `${The(n)} has lost half of its combat aircraft.`, 3));
-      if (z0.D >= 4 && v.D < z0.D * .5) once('def' + c, () => add(t.w, c, `${The(n)} has lost half of its air defences.`, 2));
-      if (v.m < .97 && (c === 'b' || !real || r.type === 'land' || t.landed)) once('dry' + c, () => add(t.w, c, `${The(n)} has used up its stored ammunition. Its factories supply about ${pct(v.m)} of what it needs.`, 4));
-      const st = v.strain; if (v.cum > 1 && st > .5) once('half' + c, () => add(t.w, c, `${The(n)} has lost about ${k(v.lost)} soldiers, killed, wounded or captured. ${t.w > 52 ? 'Its army is halfway to breaking, although recruits and recovered soldiers keep filling the gaps.' : 'That is half of what its army can bear.'}`, 4)); if (v.cum > 1 && st > .85) once('near' + c, () => add(t.w, c, `${Pos(n)} army is close to breaking.`, 3));
+      if (v.sup > .7 && nx[c].sup > .7) once('sky' + c, () => add(t.w, c, `${The(n)} wins control of the sky.`, 4, 'sky')); else if (v.sup < .5 && done.has('sky' + c)) once('lost' + c, () => add(t.w, c, `${The(n)} loses control of the sky again.`, 3, 'sky'));
+      if (z0.A >= 12 && v.A < z0.A * .5) once('air' + c, () => add(t.w, c, `${The(n)} has lost half of its combat aircraft.`, 3, 'air'));
+      if (z0.D >= 4 && v.D < z0.D * .5) once('def' + c, () => add(t.w, c, `${The(n)} has lost half of its air defences.`, 2, 'def'));
+      if (v.m < .97 && (c === 'b' || !real || r.type === 'land' || t.landed)) once('dry' + c, () => add(t.w, c, `${The(n)} has used up its stored ammunition. Its factories supply about ${pct(v.m)} of what it needs.`, 4, 'ammo', `${The(n)} has used up its stored ammunition.`));
+      const st = v.strain; if (v.cum > 1 && st > .5) once('half' + c, () => add(t.w, c, `${The(n)} has lost about ${k(v.lost)} soldiers, killed, wounded or captured. ${t.w > 52 ? 'Its army is halfway to breaking, although recruits and recovered soldiers keep filling the gaps.' : 'That is half of what its army can bear.'}`, 4, 'end', `${Pos(n)} army is halfway to breaking.`)); if (v.cum > 1 && st > .85) once('near' + c, () => add(t.w, c, `${Pos(n)} army is close to breaking.`, 3, 'end'));
     }
     const x = t.x || 0, D = t.D, sg = Math.sign(x), X = x > 0 ? at : de; let told = false;
-    for (const [q, w, p] of [[.75, 'three quarters', 2], [.5, 'half', 4], [.25, 'a quarter', 2]]) if (Math.abs(x) >= q * D && Math.abs(x) < D) { if (!done.has('x' + q + sg) && !told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} has advanced ${num(Math.abs(x))} km, ${w} of the distance it needs.`, p); told = true; done.add('x' + q + sg); }
-    if (Math.abs(x) >= 8) once('move' + sg, () => { if (!told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} pushes the front forward.`, 3); });
-    if (T.length > 60 && t.w % 52 === 0 && t.w < T.length - 6 && (!real || r.type === 'land' || t.landed)) add(t.w, null, `${cap(span(t.w))} into the war the front has moved ${Math.abs(x) < 1 ? 'less than 1 km' : `${num(Math.abs(x))} km`}. Soldiers lost: ${at.name} ${k(t.a.lost)}, ${de.name} ${k(t.b.lost)}.`, 6);
+    for (const [q, w, p] of [[.75, 'three quarters', 2], [.5, 'half', 4], [.25, 'a quarter', 2]]) if (Math.abs(x) >= q * D && Math.abs(x) < D) { if (!done.has('x' + q + sg) && !told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} has advanced ${num(Math.abs(x))} km, ${w} of the distance it needs.`, p, 'front'); told = true; done.add('x' + q + sg); }
+    if (Math.abs(x) >= 8) once('move' + sg, () => { if (!told) add(t.w, x > 0 ? 'a' : 'b', `${The(X)} pushes the front forward.`, 3, 'front'); });
+    if (T.length > 60 && t.w % 52 === 0 && t.w < T.length - 6 && (!real || r.type === 'land' || t.landed)) add(t.w, null, `${cap(span(t.w))} into the war the front has moved ${Math.abs(x) < 1 ? 'less than 1 km' : `${num(Math.abs(x))} km`}. Soldiers lost: ${at.name} ${k(t.a.lost)}, ${de.name} ${k(t.b.lost)}.`, 6, 'front', `In ${span(t.w)} the front has moved ${Math.abs(x) < 1 ? 'less than 1 km' : `${num(Math.abs(x))} km`}.`);
     if (real) {
-      if (t.landed && r.type !== 'land') once('land', () => add(t.w, 'a', `${The(at)} lands about ${k(r.lift)} soldiers.`, 8)); if (r.type !== 'land') for (const [c, v, v0] of [['a', t.sx, t.sx0], ['b', t.sy, t.sy0]]) if (v0 > 4 && v < v0 * .5) once('sea' + c, () => add(t.w, c, `${The(N[c])} has lost half of its strength at sea.`, 3));
-      for (const [q, w] of [[.75, 'three quarters'], [.5, 'half'], [.25, 'a quarter']]) if (t.dmg > q) { if (!done.has('dmg' + q)) add(t.w, 'a', `${Pos(at)} strikes have done ${w} of the damage that would force a surrender.`, q === .5 ? 4 : 2); for (const v of [.25, .5, .75]) if (v <= q) done.add('dmg' + v); break; }
-      if (r.type !== 'land' && t.w === 12 && !T.some(q => q.landed) && r.navy + r.air > .1) add(t.w, 'a', r.lift < 1 ? `${The(at)} has almost no ships that can carry an army across the water.` : `${The(at)} still cannot land. ${t.a.sup < .45 ? 'It does not control the sky.' : t.sx < 2 * t.sy ? 'It does not control the sea.' : `Its ships can carry only about ${k(r.lift)} soldiers, too few to hold a beach.`}`, 5);
+      if (t.landed && r.type !== 'land') once('land', () => add(t.w, 'a', `${The(at)} lands about ${k(r.lift)} soldiers.`, 8, 'land')); if (r.type !== 'land') for (const [c, v, v0] of [['a', t.sx, t.sx0], ['b', t.sy, t.sy0]]) if (v0 > 4 && v < v0 * .5) once('sea' + c, () => add(t.w, c, `${The(N[c])} has lost half of its strength at sea.`, 3, 'ships'));
+      for (const [q, w] of [[.75, 'three quarters'], [.5, 'half'], [.25, 'a quarter']]) if (t.dmg > q) { if (!done.has('dmg' + q)) add(t.w, 'a', `${Pos(at)} strikes have done ${w} of the damage that would force a surrender.`, q === .5 ? 4 : 2, 'dmg'); for (const v of [.25, .5, .75]) if (v <= q) done.add('dmg' + v); break; }
+      if (r.type !== 'land' && t.w === 12 && !T.some(q => q.landed) && r.navy + r.air > .1) add(t.w, 'a', r.lift < 1 ? `${The(at)} has almost no ships that can carry an army across the water.` : `${The(at)} still cannot land. ${t.a.sup < .45 ? 'It does not control the sky.' : t.sx < 2 * t.sy ? 'It does not control the sea.' : `Its ships can carry only about ${k(r.lift)} soldiers, too few to hold a beach.`}`, 5, 'land', `${The(at)} still cannot land an army.`);
     }
   });
   const end = outcome(s, z); let mid = out.filter(e => e.w > 0 && (e.w < z.week || e.p >= 8)); const most = T.length > 60 ? 13 : 9; if (mid.length > most) { const keep = new Set([...mid].sort((p, q) => q.p - p.p || p.w - q.w).slice(0, most)); mid = mid.filter(e => keep.has(e)); }
