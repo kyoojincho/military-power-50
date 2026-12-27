@@ -75,7 +75,7 @@ export function rng(seed) {
 }
 function shake(p, r, noise) { const o = { ...p }; for (const k of SK) o[k] = p[k] * Math.exp(noise * SPREAD[k] * r()); return o; }
 function shakeRules(r, noise) { const o = {}; for (const k of RK) o[k] = RULES[k] * Math.exp(noise * RSPREAD[k] * r()); return o; }
-const start = p => ({ p, T: p.T, pool: p.res, F: p.F, Dr: p.dr, A: p.A, D: p.D, M: p.M, S: p.aw, m: 1, cum: 0, tot: p.T + p.res, cas: 0, sup: 0, L: 0, hit: 0, jam: 1, dry: 0, gr: 1, care: 1, tired: 0, hurt: 0, blows: 0, lost: 0 });
+const start = p => ({ p, T: p.T, pool: p.res, F: p.F, Dr: p.dr, A: p.A, D: p.D, M: p.M, S: p.aw, m: 1, cum: 0, tot: p.T + p.res, cas: 0, sup: 0, L: 0, hit: 0, jam: 1, dry: 0, gr: 1, fill: 1, care: 1, tired: 0, hurt: 0, blows: 0, lost: 0 });
 
 // ---------- 4. One week of war ----------
 function air(a, b, g, rA, rM) {
@@ -93,17 +93,18 @@ function supply(a, b, w, cut) {
   const long = clamp((w - 8) / 22, 0, 1) * cut * (1 - a.p.self);              // imports of fuel and food stop: felt after two months
   const pf = (1 / (1 + b.hit / a.p.ind)) * (1 - .5 * long), P = a.p.ap * pf * a.gr;
   a.S += P - 1; if (a.S > 0) a.m = 1; else { a.S = 0; a.m = clamp(P, .06, 1); if (!a.dry) a.dry = w + 1; }
-  a.Dr = (a.p.dr + (a.p.drMax - a.p.dr) * (1 - Math.exp(-w / 26))) * (.4 + .6 * pf) * a.gr; a.F += a.p.Fr * pf * a.gr;
+  a.Dr = (a.p.dr + (a.p.drMax - a.p.dr) * (1 - Math.exp(-w / 26))) * (.4 + .6 * pf) * a.gr; a.F += a.p.Fr * pf * a.gr * a.fill;
   if (w >= 1 && w <= 10) { const add = Math.min(a.p.res / 10, a.pool); a.T += add; a.pool -= add; }
   if (w > 8) { const y = years(w), m = !y ? a.p.mob : a.tot < a.p.most ? a.p.mob * (1 + (a.p.youth - 1) * (1 + y) / 20) : 0; a.T += m; a.tot += m; }
   a.limit = a.p.lim * (1 - .25 * long) * (1 - a.tired);
 }
 // ---------- 4b. After the first year ----------
 // Factories grow, destroyed industry is repaired, aircraft are used with more care, wounded soldiers return and people grow tired of the war.
+// New tanks and guns mainly replace losses: an army that already has two and a half times its first stock takes no more.
 const years = w => Math.max(0, (w - 52) / 52);                                // time beyond the first year, in years
 function longwar(s, y, abroad) {
   const p = s.p, on = Math.min(1, 2 * y);
-  s.gr = 1 + (.09 * p.remake + .25 * p.aid) * (1 - Math.exp(-y / 1.2)); s.care = 1 / (1 + 2 * y);
+  s.gr = 1 + (.09 * p.remake + .25 * p.aid) * (1 - Math.exp(-y / 1.2)); s.care = 1 / (1 + 2 * y); s.fill = clamp(1 - (s.F / (p.F + 1e-9) - 1) / 1.5, 0, 1);
   s.A += p.A * .00025 * p.remake * s.gr; s.D += p.D * (.0004 * p.remake + .002 * p.aid) * s.gr; s.cum *= 1 - .006 * on;
   s.tired = Math.min(.75, y * clamp((abroad ? .075 : .045) + .006 * (5 - p.will) + .006 * (5 - p.unity), .01, .16));
 }

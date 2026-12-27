@@ -24,7 +24,7 @@ The nation then fights the five nations above it and the five below it on five b
 
 ## Wars that last longer than a year
 
-The ranking uses wars of one year or less. In a longer war the model adds five things after the first year: factories grow, destroyed industry is repaired, both sides use their aircraft and air defences with more care, wounded soldiers return, and people grow tired of the war. The first year is the same as in a short war.
+The ranking uses wars of one year or less. In a longer war the model adds five things after the first year: factories grow, destroyed industry is repaired, both sides use their aircraft and air defences with more care, wounded soldiers return, and people grow tired of the war. New tanks and guns mainly replace losses, so an army never has more than two and a half times its first stock. The first year is the same as in a short war.
 
 ## Limits
 

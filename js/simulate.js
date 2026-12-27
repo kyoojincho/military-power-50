@@ -131,7 +131,7 @@ function metrics() {
   m.push([far ? 'Soldiers on the ground there' : 'Soldiers in the fight', r => far ? (sw ? [r.b.T, ashore(r) ? 0 : r.a.T] : [ashore(r) ? 0 : r.a.T, r.b.T]) : two(q => q.T, r), thousand, far ? (sw ? [s0.b.T, 0] : [0, s0.b.T]) : st(q => q.T)]);
   if (!far) m.push(['Tanks and artillery', r => two(q => q.F, r), v => num(v), st(q => q.F)]); m.push([far ? 'Drones over the front, counted in tanks' : 'Drones, counted in tanks', r => two(q => q.Dr, r), v => num(v), far ? (sw ? [s0.b.Dr, 0] : [0, s0.b.Dr]) : st(q => q.Dr)], ['Combat aircraft', r => two(q => q.A, r), v => num(v), st(q => q.A)]);
   if (far && run.war.reach.navy > .02) { const { at, de } = roles(A, B, f), n = [ships(at) * run.war.reach.navy, ships(de)], g = v => sw ? [v[1], v[0]] : v; if (n[0] + n[1] > .5) m.push(['Warships and submarines', r => g(less(n, r)), v => num(v), g(n)]); }
-  m.push(['Weeks of ammunition in store', r => two(q => q.S, r), v => v < .05 ? 'none' : v < 10 ? v.toFixed(1) : num(v), st(q => q.S)], ['Control of the sky', r => two(q => q.sup, r), pct, [0, 0], 1], ['Damage from strikes', r => two(q => Math.min(1, q.hurt), r), pct, [0, 0], 1], ['How close to collapse', close, pct, [0, 0], 1]); return m;
+  m.push(['Weeks of ammunition in store', r => two(q => Math.min(52, q.S), r), v => v < .05 ? 'none' : v < 10 ? v.toFixed(1) : v > 51.9 ? '52+' : num(v), st(q => q.S)], ['Control of the sky', r => two(q => q.sup, r), pct, [0, 0], 1], ['Damage from strikes', r => two(q => Math.min(1, q.hurt), r), pct, [0, 0], 1], ['How close to collapse', close, pct, [0, 0], 1]); return m;
 }
 /** The key uses the same drawing as the map and names the amount that one symbol stands for. */
 function key() {
