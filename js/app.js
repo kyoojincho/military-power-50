@@ -12,12 +12,12 @@ async function route() {
   if (last) seen[last] = window.scrollY; if (view === 'nation' && last && last !== 'nation') origin = lastHash;       // Back returns to the page that led to the nation, at the same place
   const back = last === 'nation' && view !== 'nation' && location.hash === origin;
   if (view === 'nation' && !(D.by[iso]?.rank <= 50)) { location.replace('#ranking'); return; }
-  views.forEach(x => { $('#v-' + x).hidden = x !== view; }); shy(view === 'simulate'); document.title = 'Military Power 50';
+  views.forEach(x => { $('#v-' + x).hidden = x !== view; }); shy(view === 'simulate' || view === 'regional'); document.title = 'Military Power 50';
   $$('.top nav a').forEach(l => l.dataset.v === (view === 'nation' ? 'ranking' : view) ? l.setAttribute('aria-current', 'page') : l.removeAttribute('aria-current'));
   if (view === 'ranking') { if (!done.ranking) { done.ranking = 1; await ranking($('#v-ranking'), D); } if (m && !back) $('#method').scrollIntoView(); else window.scrollTo(0, last && last !== 'ranking' ? seen.ranking || 0 : 0); }
   if (view === 'nation') { nation($('#v-nation'), D, iso); const b = $('#back'); b.setAttribute('aria-label', origin.startsWith('#simulate') ? 'Back to the war' : 'Back to the ranking'); b.addEventListener('click', () => { location.hash = origin; }); window.scrollTo(0, 0); }
   if (view === 'simulate') { await simulate($('#v-simulate'), D, iso, (b || '').toUpperCase()); document.title = '1v1 war | Military Power 50'; window.scrollTo(0, back ? seen.simulate || 0 : 0); }
-  if (view === 'regional') { if (!done.regional) { done.regional = 1; regional($('#v-regional'), D); } document.title = 'Regional war | Military Power 50'; window.scrollTo(0, 0); }
+  if (view === 'regional') { await regional($('#v-regional'), D); document.title = 'Regional war | Military Power 50'; window.scrollTo(0, 0); }
   if (!first) $('#main').focus({ preventScroll: true }); first = false; last = view; lastHash = location.hash || '#ranking';
 }
 try { D = await loadNations(); $('#boot').remove(); addEventListener('hashchange', route); await route(); }

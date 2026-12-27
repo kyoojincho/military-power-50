@@ -330,3 +330,5 @@ export function matchup(A, B, geo, n = 1000, seed = 1, opt = {}) {
   for (const field of FIELDS) { const c = odds(prepare(A, B, geo, { field, nuclear: false, ...opt }), n, seed); out[field] = c.points; t += c.points / 5; }
   out.avg = t; return out;
 }
+/** Parts of the model that the regional war shares with this one (js/region.js). */
+export const kit = { clamp, start, shake, shakeRules, supply, longwar, repair, teff, strain, years, jam, seaPower, GUARD, HOLD, BACK, FAR };

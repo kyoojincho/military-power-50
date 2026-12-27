@@ -12,7 +12,7 @@ export const the = n => (/^(United|Netherlands|Philippines)/.test(n.name) ? 'the
 export const The = n => { const s = the(n); return s[0].toUpperCase() + s.slice(1); };
 export const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
 
-const A2 = 'USAUS CHNCN RUSRU ISRIL UKRUA INDIN KORKR TURTR PAKPK PRKKP FRAFR JPNJP TWNTW GBRGB IRNIR EGYEG VNMVN DEUDE ITAIT GRCGR SGPSG POLPL FINFI ESPES DZADZ SAUSA AUSAU AZEAZ AREAE SWESE BRABR MARMA NORNO THATH IDNID CANCA NLDNL ETHET BLRBY CHECH COLCO MMRMM CHLCL BGDBD MYSMY IRQIQ ROURO DNKDK JORJO SRBRS PHLPH QATQA ZAFZA KAZKZ BELBE AGOAO'.split(' ').reduce((o, s) => (o[s.slice(0, 3)] = s.slice(3), o), {});
+const A2 = 'USAUS CHNCN RUSRU ISRIL UKRUA INDIN KORKR TURTR PAKPK PRKKP FRAFR JPNJP TWNTW GBRGB IRNIR EGYEG VNMVN DEUDE ITAIT GRCGR SGPSG POLPL FINFI ESPES DZADZ SAUSA AUSAU AZEAZ AREAE SWESE BRABR MARMA NORNO THATH IDNID CANCA NLDNL ETHET BLRBY CHECH COLCO MMRMM CHLCL BGDBD MYSMY IRQIQ ROURO DNKDK JORJO SRBRS PHLPH QATQA ZAFZA KAZKZ BELBE AGOAO ESTEE LTULT'.split(' ').reduce((o, s) => (o[s.slice(0, 3)] = s.slice(3), o), {});
 export const flag = iso => A2[iso] ? String.fromCodePoint(...[...A2[iso]].map(c => 0x1F1A5 + c.charCodeAt(0))) : '';
 export const flagEl = iso => `<span class="flag" aria-hidden="true">${flag(iso)}</span>`;
 export const stars = (n, label = true) => n.star ? `<span class="stars" role="img" aria-label="${n.star === 2 ? 'Large nuclear arsenal with worldwide reach' : 'Nuclear weapons, small or regional'}">${'<svg viewBox="0 0 20 20" width="12" height="12"><path d="M10 1.2l2.7 5.7 6.2.8-4.6 4.3 1.2 6.2L10 15.1l-5.5 3.1 1.2-6.2L1.1 7.7l6.2-.8z"/></svg>'.repeat(n.star)}</span>` : '';

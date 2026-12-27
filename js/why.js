@@ -8,7 +8,7 @@ import { boycott } from './story.js';
 const people = x => x >= 1000 ? `${(x / 1000).toFixed(2)} billion` : x >= 20 ? `${num(x)} million` : `${f1(x).replace('.0', '')} million`;
 const part = x => x >= .095 ? pct(x) : x >= .001 ? `${f1(x * 100)}%` : x >= .0001 ? `${(x * 100).toFixed(2)}%` : 'less than 0.01%';   // a share of the people
 const n0 = x => x < .5 ? 'none' : num(x >= 1000 ? Math.round(x / 10) * 10 : x);                                 // tanks, aircraft or batteries
-export const times = r => r > 20 ? 'more than 20 times' : r >= 9.5 ? `${Math.round(r)} times` : `${f1(r).replace('.0', '')} times`;
+export const times = r => r > 20 ? 'more than 20 times' : f1(r) === '2.0' ? 'twice' : r >= 9.5 ? `${Math.round(r)} times` : `${f1(r).replace('.0', '')} times`;
 export const against = r => r > 1.12 ? `${times(r)} as strong as` : r > .89 ? 'about as strong as' : r > .55 ? `only ${pct(r)} as strong as` : r > .45 ? 'only half as strong as' : r > .02 ? `only ${pct(r)} as strong as` : 'far weaker than';
 const weeks = x => x < .05 ? 'none' : x > 51.9 ? 'more than 52 weeks' : x < 1.05 && x > .95 ? '1 week' : `${x < 10 ? f1(x).replace('.0', '') : num(x)} weeks`;
 const up = s => s[0].toUpperCase() + s.slice(1);

@@ -56,11 +56,11 @@ function build() {
     </form>
     <section class="theatre" id="theatre" aria-label="The war">
       <div class="tt"><h2 id="tt"></h2><p id="ts"></p></div>
-      <details class="key"><summary id="ks"></summary><div id="kb"></div></details>
+      <details class="key"><summary id="ks"></summary><div class="kb" id="kb"></div></details>
       <div class="stage"><canvas id="cv" role="img"></canvas></div>
       <div class="ctl">
         <div class="line"><div class="ticks" id="ticks" aria-hidden="true"></div><input type="range" id="sl" min="0" max="1" step="0.02" value="0" aria-label="Week of the war"></div>
-        <button type="button" id="pp"></button><b id="wk"></b>
+        <button type="button" class="pp" id="pp"></button><b class="wk" id="wk"></b>
         <div class="seg sp" role="group" aria-label="Speed">${SPEEDS.map(x => `<button type="button" data-x="${x}" aria-pressed="${x === 1}">${x}×</button>`).join('')}</div>
       </div>
       <div class="board" id="board">
