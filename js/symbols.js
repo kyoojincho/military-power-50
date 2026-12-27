@@ -30,6 +30,8 @@ export function burn(x, c, X, Y, r, age = 9, alpha = 1, seed = 1) {
   x.restore();
 }
 export function cross(x, c, X, Y, alpha = 1, r = 4.5) { x.save(); x.globalAlpha *= alpha; x.lineCap = 'round'; for (const [w, col] of [[4, c.paper], [1.8, c.ink]]) { x.lineWidth = w; x.strokeStyle = col; x.beginPath(); x.moveTo(X - r, Y - r); x.lineTo(X + r, Y + r); x.moveTo(X + r, Y - r); x.lineTo(X - r, Y + r); x.stroke(); } x.restore(); }
+/** A closed port: a no-entry sign in the colour of the fleet that closes it. */
+export function lock(x, c, X, Y, side, alpha = 1, z = 1) { x.save(); x.translate(X, Y); x.scale(z, z); x.globalAlpha *= alpha; x.lineWidth = 2.6; x.strokeStyle = c.paper; x.fillStyle = c[side]; x.beginPath(); x.arc(0, 0, 8.5, 0, TAU); x.stroke(); x.fill(); x.fillStyle = c.paper; x.fillRect(-5, -1.7, 10, 3.4); x.restore(); }
 export function peaks(x, c, pts) { x.strokeStyle = c.contour; x.lineWidth = 1.1; x.beginPath(); for (const [u, v, h] of pts) { x.moveTo(u - h, v + h * .8); x.lineTo(u, v - h * .6); x.lineTo(u + h, v + h * .8); } x.stroke(); }
 export function frontLine(x, c, trace) { x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = c.paper; x.lineWidth = 6; x.beginPath(); trace(); x.stroke(); x.strokeStyle = c.ink; x.lineWidth = 2.8; x.beginPath(); trace(); x.stroke(); }
 
@@ -45,5 +47,5 @@ export function keyIcon(canvas, type, c, side = 'a') {
   if (type === 'air') { plane(x, c, -11, 0, 0, 'a', 1, .95); plane(x, c, 12, 0, Math.PI, 'b', 1, .95); } if (type === 'sea') { ship(x, c, -11, 2, 'a', 1, .8); ship(x, c, 12, 2, 'b', 1, .8); }
   if (type === 'hit') { curve(10); burn(x, c, 13, 3, 7, .35, 1, 4); } if (type === 'shot') { curve(8); cross(x, c, 12, 3); } if (type === 'burn') { burn(x, c, -11, 2, 7, 9, 1, 2); burn(x, c, 2, -3, 6, 9, 1, 5); burn(x, c, 14, 4, 6.5, 9, 1, 9); }
   if (type === 'front') frontLine(x, c, () => { x.moveTo(-19, 4); x.bezierCurveTo(-8, -9, 4, 11, 19, -4); }); if (type === 'taken') { x.fillStyle = c[side === 'a' ? 'bs' : 'as']; x.strokeStyle = c.ink; x.lineWidth = 1; x.beginPath(); x.roundRect(-18, -9, 36, 18, 3); x.fill(); x.globalAlpha = .46; x.fillStyle = c[side]; x.fill(); x.globalAlpha = 1; x.stroke(); }
-  if (type === 'capital') capital(x, c, 0, 0); if (type === 'peaks') peaks(x, c, [[-12, 3, 5], [0, -2, 6], [12, 3, 5]]); if (type === 'part') { unit(x, c, -10, 0, 'a', 'men', 1, .74); unit(x, c, 11.5, 0, 'a', 'men', .42, .74); }
+  if (type === 'lock') lock(x, c, 0, 0, side); if (type === 'capital') capital(x, c, 0, 0); if (type === 'peaks') peaks(x, c, [[-12, 3, 5], [0, -2, 6], [12, 3, 5]]); if (type === 'part') { unit(x, c, -10, 0, 'a', 'men', 1, .74); unit(x, c, 11.5, 0, 'a', 'men', .42, .74); }
 }
