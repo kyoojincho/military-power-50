@@ -36,11 +36,11 @@ export class RegionMap {
   }
   /** The way of a ship over open water between two places on the map. Null when there is none. */
   lane(from, to) { return lane(this, from, to, Math.max(1.6, 6.5 * this.z / this.g), Math.max(70, this.W * .2)); }
-  /** Places for the two fleets, on open water around the point where they meet. */
+  /** Places for the two fleets, on open water around the point where they meet, and not behind a flag or a name if the sea is wide enough. */
   berths() {
-    const { g, z, W, H } = this, F = this.fight, ux = Math.cos(F.an), uy = Math.sin(F.an), taken = [], out = { a: [], b: [] }, room = Math.max(1.6, 6.5 * z / g);
-    for (let i = 0; i < 6; i++) for (const [s, sg] of [['b', -1], ['a', 1]]) { const w = ((i % 3) - 1) * 16 * z, d = sg * (22 + (i / 3 | 0) * 14) * z, at = afloat(this, [F.x + ux * d - uy * w, F.y + uy * d + ux * w], room, taken, 17 * z, 10 * z, [W, H], 60); if (at) out[s].push(at); }
-    return out;
+    const { ctx, g, z, r, W, H } = this, F = this.fight, ux = Math.cos(F.an), uy = Math.sin(F.an), room = Math.max(1.6, 6.5 * z / g), signs = []; ctx.save(); ctx.font = this.font;
+    for (const a of Object.values(this.at)) { for (const u of [-.6, 0, .6]) for (const v of [-.6, 0, .6]) signs.push([a.x + u * r, a.y + v * r]); if (a.label) for (let k = 0, m = ctx.measureText(a.q.n.name).width; k <= m; k += 14) signs.push([a.label[0] + k, a.label[1] - 4]); } ctx.restore();
+    const set = taken => { const out = { a: [], b: [] }; for (let i = 0; i < 6; i++) for (const [s, sg] of [['b', -1], ['a', 1]]) { const w = ((i % 3) - 1) * 16 * z, d = sg * (22 + (i / 3 | 0) * 14) * z, at = afloat(this, [F.x + ux * d - uy * w, F.y + uy * d + ux * w], room, taken, 17 * z, 10 * z, [W, H], 60); if (at) out[s].push(at); } return out; }, clear = set(signs); return Math.min(clear.a.length, clear.b.length) >= 4 ? clear : set([]);
   }
   /** Draws a ship. `probe` collects the places in tests. */
   vessel(X, Y, side, alive, z) { this.probe?.push([X, Y, this.eye.k]); ship(this.ctx, this.c, X, Y, side, alive, z); }
