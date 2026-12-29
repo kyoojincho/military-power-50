@@ -1,6 +1,7 @@
 // The map of a regional war: countries in the colour of their side, one flag per nation, fronts, fleets, and arrows for what every nation does.
 import { geo } from './battlemap.js';
 import { unit, ship, plane, capital, burn, cross, peaks, frontLine, lock } from './symbols.js';
+import { clearance, lane, along, afloat } from './water.js';
 import { arrow, flash, missile, arcAt, pulse, plate, chance } from './fx.js';
 import { flag } from './util.js';
 import { EXTRA } from './theatres.js';
@@ -17,7 +18,7 @@ export class RegionMap {
   /** S: the prepared scenario. run: { T, z } or null before the war. atlas: outlines, rivers and cities. */
   load(S, run, atlas) {
     this.size(); this.colours(); Object.assign(this, { S, run, atlas }); this.cam = null; const { W, H, c } = this, key = [S.T.id, W, H, this.dpr, c.paper].join(); this.col = q => q.side === 'blue' ? 'a' : 'b';
-    if (this.key !== key) { this.key = key; this.sheet(); } this.fronts(); this.places(); this.tintKey = null;
+    if (this.key !== key) { this.key = key; this.sheet(); } this.fronts(); this.places(); this.tintKey = null; this.lanes = {}; this.berth = this.berths(); for (const o of this.F) o.way = o.Q ? this.lane([o.Q[0], o.Q[1]], [o.P[0], o.P[1]]) : null;
   }
   // ---------- the printed sheet ----------
   sheet() {
@@ -31,8 +32,18 @@ export class RegionMap {
       x.lineCap = 'round'; x.strokeStyle = c.waterl; for (const v of M.rivers) if (v.k <= 5 && near(box(v.line))) { const d = path({ type: 'LineString', coordinates: v.line }); if (d) { x.lineWidth = Math.max(.6, 1.9 - v.k * .22); x.stroke(new Path2D(d)); } } x.fillStyle = c.water; for (const z of M.lakes) if (near(box(z))) { const d = path({ type: 'Polygon', coordinates: [z] }); if (d) x.fill(new Path2D(d)); }
     });
     this.borders = this.layer(x => { x.strokeStyle = c.soft; x.lineWidth = .7; x.lineJoin = 'round'; for (const q of Object.values(this.path2)) x.stroke(q); });
-    const g = this.g = W > 560 ? 4 : 3, gw = this.gw = Math.ceil(W / g), gh = this.gh = Math.ceil(H / g); this.masks = {}; const grid = this.layer(x => { x.fillStyle = '#000'; for (const q of Object.values(this.path2)) x.fill(q); }, 1 / g).getContext('2d', { willReadFrequently: true }), d8 = grid.getImageData(0, 0, grid.canvas.width, grid.canvas.height), wet = this.wet = new Uint8Array(gw * gh).fill(1); for (let y = 0; y < Math.min(gh, d8.height); y++) for (let X = 0; X < Math.min(gw, d8.width); X++) if (d8.data[(y * d8.width + X) * 4 + 3] > 110) wet[y * gw + X] = 0;
+    const g = this.g = W > 560 ? 4 : 3, gw = this.gw = Math.ceil(W / g), gh = this.gh = Math.ceil(H / g); this.masks = {}; const grid = this.layer(x => { x.fillStyle = '#000'; for (const q of Object.values(this.path2)) x.fill(q); }, 1 / g).getContext('2d', { willReadFrequently: true }), d8 = grid.getImageData(0, 0, grid.canvas.width, grid.canvas.height), wet = this.wet = new Uint8Array(gw * gh).fill(1); for (let y = 0; y < Math.min(gh, d8.height); y++) for (let X = 0; X < Math.min(gw, d8.width); X++) if (d8.data[(y * d8.width + X) * 4 + 3] > 110) wet[y * gw + X] = 0; this.open = clearance(gw, gh, i => !wet[i]);
   }
+  /** The way of a ship over open water between two places on the map. Null when there is none. */
+  lane(from, to) { return lane(this, from, to, Math.max(1.6, 6.5 * this.z / this.g), Math.max(70, this.W * .2)); }
+  /** Places for the two fleets, on open water around the point where they meet. */
+  berths() {
+    const { g, z, W, H } = this, F = this.fight, ux = Math.cos(F.an), uy = Math.sin(F.an), taken = [], out = { a: [], b: [] }, room = Math.max(1.6, 6.5 * z / g);
+    for (let i = 0; i < 6; i++) for (const [s, sg] of [['b', -1], ['a', 1]]) { const w = ((i % 3) - 1) * 16 * z, d = sg * (22 + (i / 3 | 0) * 14) * z, at = afloat(this, [F.x + ux * d - uy * w, F.y + uy * d + ux * w], room, taken, 17 * z, 10 * z, [W, H], 60); if (at) out[s].push(at); }
+    return out;
+  }
+  /** Draws a ship. `probe` collects the places in tests. */
+  vessel(X, Y, side, alive, z) { this.probe?.push([X, Y, this.eye.k]); ship(this.ctx, this.c, X, Y, side, alive, z); }
   mask(isos) {
     const key = isos.join(); if (this.masks[key]) return this.masks[key]; const { gw, gh, g } = this, cv = this.layer(x => { x.fillStyle = '#000'; for (const i of isos) if (this.path2[i]) x.fill(this.path2[i]); }, 1 / g), d = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), o = new Uint8Array(gw * gh); for (let y = 0; y < Math.min(gh, d.height); y++) for (let x = 0; x < Math.min(gw, d.width); x++) o[y * gw + x] = d.data[(y * d.width + x) * 4 + 3] > 110 ? 1 : 0; return (this.masks[key] = o);
   }
@@ -97,15 +108,17 @@ export class RegionMap {
   /** Both fleets near the place where they meet. The number of ships follows the strength at sea. */
   sea(a, b, f, clock) {
     const { ctx, c, z, S } = this, F = this.fight, top = Math.max(1, ...this.run.T.map(t => Math.max(...t.sea))), red = S.N.find(q => q.role === 'attacker').side === 'red' ? 0 : 1, v = k => lerp(b?.sea[k] ?? a.sea[k], a.sea[k], f) / top, ux = Math.cos(F.an), uy = Math.sin(F.an), busy = Math.min(v(0), v(1)) > .05; if (Math.max(...a.sea) < 8) return;
-    for (const [k, s, sg] of [[red, 'b', -1], [1 - red, 'a', 1]]) { const n = v(k) * 6; for (let i = 0; i < Math.ceil(n); i++) { const w = ((i % 3) - 1) * 15 * z, d = sg * (22 + (i / 3 | 0) * 13) * z, bob = Math.sin(clock * 1.6 + i * 2 + sg) * 1.2; ship(ctx, c, F.x + ux * d - uy * w, F.y + uy * d + ux * w + bob, s, clamp(n - i, .25, 1), .62 * z); } }
-    if (busy) for (let i = 0; i < 2; i++) { const s = i ? 'b' : 'a', sg = i ? -1 : 1, u = (clock * .5 + i * .5) % 1.4, p = [F.x + ux * sg * 24 * z, F.y + uy * sg * 24 * z], q = [F.x - ux * sg * 26 * z + (hash(Math.floor(clock * .5 + i), 1, 2) - .5) * 24, F.y - uy * sg * 26 * z]; missile(ctx, c, p, q, c[s], u); flash(ctx, q[0], q[1], 9 * z, (u - 1) / .35); }
+    for (const [k, s, sg] of [[red, 'b', -1], [1 - red, 'a', 1]]) { const n = v(k) * 6, l = this.berth[s]; for (let i = 0; i < Math.min(l.length, Math.ceil(n)); i++) this.vessel(l[i][0], l[i][1] + Math.sin(clock * 1.6 + i * 2 + sg) * .8, s, clamp(n - i, .25, 1), .62 * z); }
+    if (busy) for (let i = 0; i < 2; i++) { const s = i ? 'b' : 'a', sg = i ? -1 : 1, u = (clock * .5 + i * .5) % 1.4, r = Math.floor(clock * .5 + i), B = this.berth, pickOf = (l, h) => l[Math.floor(hash(r, h, 2) * Math.min(3, l.length))] || [F.x, F.y], p = pickOf(B[s], 1), q = pickOf(B[i ? 'a' : 'b'], 5); missile(ctx, c, p, q, c[s], u); flash(ctx, q[0], q[1], 9 * z, (u - 1) / .35); }
   }
   /** Arrows and missiles for the main action of every nation. */
   actions(st, clock, row) {
     const { ctx, c, S, z } = this; let shots = 0; for (const [i, q] of S.N.entries()) {
       const e = st[q.iso], a = this.at[q.iso], col = c[this.col(q)]; if (q.help || (!e.in && q.who.gives && !S.opt.join?.[q.iso])) { const m = S.N.find(p => p.role && p.side === q.side), b = m && this.at[m.iso]; if (!b || q.aid || (!q.help && this.run.T.length < 3)) continue; if (!q.help) continue; this.supply(a, b, col, clock, i); continue; } if (!e.in || e.out) continue;
       const hit = e.act.find(x => x[0] === 'strike'); if (hit) for (const [j, iso] of (hit[2]?.length ? hit[2] : [hit[1]]).slice(0, 2).entries()) { const b = this.at[iso]; if (!b || shots > 13) continue; shots++; const P = 2.6 + hash(i, j, 3) * 1.4, at = clock + hash(i, j, 9) * P, r = Math.floor(at / P), u = at % P / 1.5, m = this.scars[iso], to = m?.length ? m[Math.floor(hash(r, i, 7) * m.length)] : [b.x + (hash(r, i, 7) - .5) * 30, b.y + (hash(r, i, 8) - .5) * 30], good = hash(r, i, 11) < .55; if (u < 1) missile(ctx, c, [a.x, a.y], to, col, u, good ? 1 : .75); else if (u < 1.5) { if (good) burn(ctx, c, to[0], to[1], 6.5 * z, (u - 1) * 2, 1 - (u - 1) * 2, i); else { const s = arcAt([a.x, a.y], to, .75); cross(ctx, c, s[0], s[1], 1.5 - u, 4); } } }
-      if (e.act.some(x => x[0] === 'move') || (e.here < .7 && q.who.abroad)) { const m = this.at[S.C.target], d = Math.hypot(m.x - a.x, m.y - a.y) || 1, u = (clock * .35 + hash(i, 1, 2)) % 1, p = [lerp(a.x, m.x, .15 + u * .45), lerp(a.y, m.y, .15 + u * .45)]; ship(ctx, c, p[0], p[1], this.col(q), Math.min(1, 6 * u, 6 * (1 - u)), .55 * z); }
+      if (e.act.some(x => x[0] === 'move') || (e.here < .7 && q.who.abroad)) { // forces on their way: ships over water, aircraft where there is no sea route or no fleet
+        const m = this.at[S.C.target], u = (clock * .3 + hash(i, 1, 2)) % 1, fade = Math.min(1, 6 * u, 6 * (1 - u)), sails = (q.n.assets.major + q.n.assets.cap) * q.who.n >= 1.5 && q.who.wet !== 0; if (!(q.iso in this.lanes)) { const o = this.F.find(v => v.f.on === S.C.target && v.Q), from = this.ports[q.iso] || [a.x, a.y], to = o ? o.P : this.ports[S.C.target] || [m.x, m.y]; this.lanes[q.iso] = sails ? this.lane(from, to) : null; } const L = this.lanes[q.iso];
+        if (L && L.total > 30) { const [x, y] = along(L, u * .86); this.vessel(x, y, this.col(q), fade, .55 * z); } else { const k = .12 + u * .62; plane(ctx, c, lerp(a.x, m.x, k), lerp(a.y, m.y, k), Math.atan2(m.y - a.y, m.x - a.x), this.col(q), fade, .72 * z); } }
     }
   }
   /** A dotted line with small crates: weapons or goods from a friend that does not fight. */
@@ -119,10 +132,18 @@ export class RegionMap {
       if (a.label) { const [lx, ly] = [a.label[0] - a.x, a.label[1] - a.y]; ctx.save(); ctx.translate(a.x, a.y); ctx.scale(zoom, zoom); ctx.font = this.font; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.lineWidth = 3.4; ctx.strokeStyle = c.paper; ctx.globalAlpha = on || q.help ? 1 : .8; ctx.strokeText(q.n.name, lx, ly); ctx.fillStyle = on ? col : c.soft; ctx.fillText(q.n.name, lx, ly); ctx.restore(); }
     }
   }
+  /** A place beside a nation for the label of a key moment, chosen so that the label covers as few other nations as possible. */
+  beside(p, show) {
+    if (this.put?.show === show) return this.put.at; const { ctx, r, z, W, H } = this, k = Math.pow(this.eye.k, -.75), R = (r + 3) * k; ctx.save(); ctx.font = '700 13px Archivo, sans-serif'; const w = ctx.measureText(show.label).width + 14, h = 21; ctx.font = this.font; let best = null, least = Infinity;
+    [[0, -R - 18 * z], [0, R + 20 * z], [R + w / 2 + 6, -R], [-R - w / 2 - 6, -R], [R + w / 2 + 6, R], [-R - w / 2 - 6, R], [0, -3 * R - 18 * z], [0, 3 * R + 20 * z]].forEach(([dx, dy], i) => {
+      const x = clamp(p[0] + dx, w / 2 + 4, W - w / 2 - 4), y = clamp(p[1] + dy, h / 2 + 4, H - h / 2 - 4); let cost = .02 * i; const over = (l, t, q, b) => { const u = Math.min(x + w / 2, q) - Math.max(x - w / 2, l), v = Math.min(y + h / 2, b) - Math.max(y - h / 2, t); return u > 0 && v > 0 ? u * v / ((q - l) * (b - t)) : 0; };
+      for (const a of Object.values(this.at)) { cost += 2 * over(a.x - R, a.y - R, a.x + R, a.y + R); if (a.label) { const m = ctx.measureText(a.q.n.name).width * k, X = a.x + (a.label[0] - a.x) * k, Y = a.y + (a.label[1] - a.y) * k; cost += over(X, Y - 11 * k, X + m, Y + 3 * k); } } if (cost < least) { least = cost; best = [x, y]; }
+    }); ctx.restore(); this.put = { show, at: best }; return best;
+  }
   /** Extra signs while a key moment is looked at. */
   close(show, st, clock) {
     const { ctx, c, W, H, z } = this, s = show.tick ?? clock, side = show.side || 'a', p = this.spot(show); if (!p) return; const col = c[side], tag = (x, y) => { if (show.label && s > .7) plate(ctx, c, x, y, show.label, col, W, H); };
-    if (show.kind === 'front') { const o = this.F.find(q => q.f.id === show.front), a = o.now || [p[0], p[1], 1, 0]; if (show.land && o.Q) { for (let i = 0; i < 5; i++) { const u = (s * .3 + i / 5) % 1; ship(ctx, c, lerp(o.Q[0], p[0], u) + (i % 3 - 1) * 9, lerp(o.Q[1], p[1], u) + (i % 2) * 8, side, Math.min(1, 5 * u, 5 * (1 - u)), .55 * z); } arrow(ctx, c, o.Q, p, col, ease(clamp(s / 1.4, 0, 1)), 9 * z, .15); } for (let i = 0; i < 5; i++) flash(ctx, a[0] + (chance(i, 4) - .5) * 60 * z, a[1] + (chance(i, 5) - .5) * 46 * z, 8 * z, ((s * 1.1 + chance(i, 6)) % 1) / .4); if (o.f.kind === 'isle') pulse(ctx, p[0], p[1], col, (s / 2) % 1, 30); tag(a[0], a[1] - 34 * z); }
-    else if (show.kind === 'nation' || show.kind === 'port' || show.kind === 'strait') { pulse(ctx, p[0], p[1], col, (s / 2) % 1, 36); for (const i of show.also || []) if (i !== show.who) pulse(ctx, this.at[i].x, this.at[i].y, col, (s / 2) % 1, 24); tag(p[0], p[1] - this.r - 20 * z); } else tag(p[0], p[1] - 40 * z);
+    if (show.kind === 'front') { const o = this.F.find(q => q.f.id === show.front), a = o.now || [p[0], p[1], 1, 0]; if (show.land && o.Q) { for (let i = 0; i < 5; i++) { const u = (s * .3 + i / 5) % 1; if (o.way) { const [x, y] = along(o.way, u); this.vessel(x, y, side, Math.min(1, 5 * u, 5 * (1 - u)), .55 * z); } } arrow(ctx, c, o.Q, p, col, ease(clamp(s / 1.4, 0, 1)), 9 * z, .15); } for (let i = 0; i < 5; i++) flash(ctx, a[0] + (chance(i, 4) - .5) * 60 * z, a[1] + (chance(i, 5) - .5) * 46 * z, 8 * z, ((s * 1.1 + chance(i, 6)) % 1) / .4); if (o.f.kind === 'isle') pulse(ctx, p[0], p[1], col, (s / 2) % 1, 30); tag(a[0], a[1] - 34 * z); }
+    else if (show.kind === 'nation' || show.kind === 'port' || show.kind === 'strait') { pulse(ctx, p[0], p[1], col, (s / 2) % 1, 36); for (const i of show.also || []) if (i !== show.who) pulse(ctx, this.at[i].x, this.at[i].y, col, (s / 2) % 1, 24); if (show.label && s > .7) tag(...this.beside(p, show)); } else tag(p[0], p[1] - 40 * z);
   }
 }

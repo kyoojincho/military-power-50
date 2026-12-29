@@ -1,18 +1,19 @@
 // View 2: choose two nations and the conditions, press Go, watch a typical run and read why it ended that way.
 import { $, $$, esc, f1, num, pct, ord, flag, the, The, loadTheatre } from './util.js';
 import { stuck, aside } from './header.js';
-import { prepare, play, crossing } from './engine.js';
+import { prepare, play, crossing, atFront } from './engine.js';
 import { outcome, events, leftOut, isReal, roles, fieldName, when } from './explain.js';
-import { capitalFalls, chain, open as openTrade } from './story.js';
+import { capitalFalls, chain, store, open as openTrade } from './story.js';
 import { RIVALS, neighbours, rivalry, preset } from './pairs.js';
 import { BattleMap } from './battlemap.js';
 import { keyIcon, smallIcon } from './symbols.js';
 import { reason } from './why.js';
-import { pos, Pos } from './explain.js';
+import { pos, Pos, k } from './explain.js';
 import { jobs } from './worker.js';
+import { info } from './how.js';
 
 const RUNS = 400, SPEEDS = [.25, .5, 1, 2, 4], still = matchMedia('(prefers-reduced-motion: reduce)');
-const DEFAULT = { field: 'plains', weeks: 52, first: null, help: false, drones: 1, nuclear: true, cause: 'clash', counter: 'auto', world: true };
+const DEFAULT = { field: 'plains', weeks: 260, first: null, help: false, drones: 1, nuclear: true, cause: 'clash', counter: 'auto', world: true };
 let D, root, map, atlas, A, B, opt = { ...DEFAULT }, S = null, run = null, t = 0, playing = false, speed = 1, lastTime = 0, pairKey = '', job = 0, calls = 0, worker, seenWeek = -1, asked = null, held = 0, stop = null, stops = true; const waiting = new Map();
 try { stops = localStorage.getItem('stops') !== 'off'; } catch { /* private window: the choice is not kept */ }
 
@@ -33,7 +34,7 @@ function build() {
   const names = [...D.top].sort((x, y) => x.name.localeCompare(y.name)).map(n => `<option value="${n.iso}">${flag(n.iso)} ${esc(n.name)}</option>`).join('');
   const seg = (name, items) => `<div class="seg opts">${items.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"><span>${l}</span></label>`).join('')}</div>`, menu = groups => groups.map(g => `<optgroup label="${esc(g.group)}">${g.items.map(q => `<option value="${q.a}-${q.b}">${esc(D.by[q.a].name)} v ${esc(D.by[q.b].name)}</option>`).join('')}</optgroup>`).join('');
   root.innerHTML = `
-  <div class="wrap simhead"><h1>Play a war between two nations</h1><p class="lead">Choose two nations, then press Go. The war stops at the key moments to show what happened, why, and what follows.</p></div>
+  <div class="wrap simhead"><h1>Simulate a war between two nations ${info}</h1><p class="lead">Choose two nations, then press Go. The war can last up to five years, and it stops at the key moments to show what happened, why, and what follows.</p></div>
   <div class="wrap sim">
     <form class="setup" id="setup">
       <div class="menus"><label class="f"><span>Known rivalries</span><select id="rv"><option value="">Choose a rivalry</option>${menu(RIVALS)}</select></label>
@@ -55,13 +56,14 @@ function build() {
       <div class="gobar"><button class="btn go" type="submit">Go</button></div>
     </form>
     <section class="theatre" id="theatre" aria-label="The war">
-      <div class="tt"><h2 id="tt"></h2><p id="ts"></p></div>
+      <div class="tt"><h2 id="tt"></h2><p id="ts"></p>${info}</div>
       <details class="key"><summary id="ks"></summary><div class="kb" id="kb"></div></details>
       <div class="stage"><canvas id="cv" role="img"></canvas></div>
       <div class="ctl">
         <div class="line"><div class="ticks" id="ticks" aria-hidden="true"></div><input type="range" id="sl" min="0" max="1" step="0.02" value="0" aria-label="Week of the war"></div>
         <button type="button" class="pp" id="pp"></button><b class="wk" id="wk"></b>
-        <div class="seg sp" role="group" aria-label="Speed">${SPEEDS.map(x => `<button type="button" data-x="${x}" aria-pressed="${x === 1}">${x}×</button>`).join('')}</div>
+        <select class="sp" id="sp" aria-label="Speed">${SPEEDS.map(x => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
+        <div class="vt" id="vt" role="group" aria-label="Show below the map"><button type="button" data-tab="moment" aria-pressed="false" disabled>Key moment</button><button type="button" data-tab="stats" aria-pressed="true">Stats</button></div>
       </div>
       <div class="board" id="board">
         <div class="now" id="now" aria-live="polite"></div>
@@ -79,9 +81,10 @@ function build() {
   f.addEventListener('change', e => { const { name, value } = e.target; if (!name) return; opt[name] = name === 'weeks' || name === 'drones' ? +value : name === 'first' ? value || null : ['field', 'cause', 'counter'].includes(name) ? value : !!value; setup(); });
   f.addEventListener('submit', e => { e.preventDefault(); go(); });
   $('#pp', root).addEventListener('click', () => { if (!run || run.preview) return go(); if (stop) return resume(); if (playing) return pause(); if (t >= run.T.length) { t = 0; run.next = 0; } start(); });
-  $('#sl', root).addEventListener('input', e => { pause(); if (asked?.ev) shut(false); if (stop) leave(); t = +e.target.value; aim(); frameNow(); }); $$('.sp button', root).forEach(b => b.addEventListener('click', () => { speed = +b.dataset.x; $$('.sp button', root).forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+  $('#sl', root).addEventListener('input', e => { pause(); if (asked?.ev) shut(false); if (stop) leave(); t = +e.target.value; aim(); frameNow(); }); $('#sp', root).addEventListener('change', e => { speed = +e.target.value; });
+  $('#vt', root).addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
   $('#result', root).addEventListener('click', e => { const b = e.target.closest('[data-end],[data-again],[data-field],[data-watch]'); if (!b) return; if (b.dataset.watch) { toMap(); return look(run.ev[b.dataset.watch], false); } if (b.dataset.field) { opt.field = b.dataset.field; setup().then(() => go()); return; } const r = b.dataset.end ? S.ends.find(q => q.key === b.dataset.end) : null, seed = r ? r.runs[Math.floor(Math.random() * r.runs.length)][0] : S.odds.runs[Math.floor(Math.random() * RUNS)][0]; show(seed); });
-  $('#board', root).addEventListener('click', e => { const b = e.target.closest('[data-why],[data-ev],[data-go],.x'); if (!b) return; if (b.classList.contains('x')) shut(); else if (b.dataset.go) resume(); else if (b.dataset.ev) { const ev = run.ev[b.dataset.ev]; if (ev.stop && !b.closest('#stop')) return look(ev, playing); open(ev.y[0], b, ev); } else open(b.dataset.why, b); });
+  $('#board', root).addEventListener('click', e => { const b = e.target.closest('[data-why],[data-ev],[data-step],.x'); if (!b) return; if (b.classList.contains('x')) shut(); else if (b.dataset.step) step(+b.dataset.step); else if (b.dataset.ev) { const ev = run.ev[b.dataset.ev]; open(ev.y[0], b, ev); } else open(b.dataset.why, b); });
   $('#board', root).addEventListener('change', e => { if (!e.target.matches('.sw input')) return; stops = e.target.checked; try { localStorage.setItem('stops', stops ? 'on' : 'off'); } catch { /* not kept */ } });
   $('#board', root).addEventListener('pointerdown', e => { if (!e.button && e.target.closest('.b2,.whyb')) held = performance.now() + 4000; }); // the war stands still while a finger rests on a number or on "Why?"
   for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (held) held = performance.now() + 250; });
@@ -112,7 +115,7 @@ async function setup() {
   if (real) opt.first = null; const val = { field: f, cause: opt.cause, counter: opt.counter, world: opt.world ? '1' : '', weeks: opt.weeks, first: opt.first || '', help: opt.help ? '1' : '', drones: opt.drones, nuclear: opt.nuclear ? '1' : '' }; for (const k in val) $$(`input[name="${k}"]`, root).forEach(i => { i.checked = i.value === String(val[k]); });
   const hint = (k, s) => { const h = $(`[data-h="${k}"]`, root); h.textContent = s; h.hidden = !s; }, noNuke = f === 'sea' ? 'A battle at sea does not threaten a home country, so this choice has no effect here.' : nA || nB ? '' : 'Neither nation has nuclear weapons.';
   $('[data-f="first"]', root).disabled = real; hint('first', real ? `On the real map ${the(at)} starts the war.` : 'The other side loses some aircraft and air defences on the ground.'); if (!real && !opt.first) hint('first', ''); $('[data-f="nuclear"]', root).disabled = !!noNuke; hint('nuclear', noNuke || (opt.nuclear ? 'The run stops when a nuclear state is close to collapse.' : ''));
-  hint('weeks', f === 'sea' && opt.weeks > 26 ? 'The model ends a war at sea after six months at the latest.' : opt.weeks > 52 ? 'After the first year factories grow, damage is repaired and people grow tired of the war.' : ''); hint('help', [A, B].some(n => n.iso === 'UKR') && !opt.help ? 'Without help, Ukraine also loses the foreign money and shells that keep the army going today.' : opt.help && real && opt.world && opt.cause === 'grab' ? `Partners do not help ${the(at)} much after an unprovoked attack.` : '');
+  hint('weeks', f === 'sea' && opt.weeks > 26 ? 'The model ends a war at sea after six months at the latest.' : opt.weeks > 52 ? 'After the first year factories grow, damage is repaired and people grow tired of the war.' : ''); const lose = { UKR: 'Without help, Ukraine also loses the foreign money, missiles and shells that keep the army going today.', ISR: 'Without help, Israel also loses the American interceptors and early warnings that stop many missiles today.' }; hint('help', [A, B].some(n => lose[n.iso]) && !opt.help ? [A, B].map(n => lose[n.iso]).filter(Boolean).join(' ') : opt.help && real && opt.world && opt.cause === 'grab' ? `Partners do not help ${the(at)} much after an unprovoked attack.` : '');
   S = prepare(A, B, D.geo, { ...opt }); const cut = n => pct(S.san[n === A ? 0 : 1].lost), q = rivalry(A.iso, B.iso), k2 = [A.iso, B.iso].sort().join('-');
   hint('about', q ? q.about : D.geo.land.has(k2) ? 'They have a common border.' : D.geo.narrow.has(k2) ? 'A narrow stretch of sea lies between them.' : `About ${num(Math.round(S.rab.d / 100) * 100)} km lie between them.`);
   for (const k of ['cause', 'counter']) $(`[data-f="${k}"]`, root).disabled = !real; const guilt = { grab: `Most of the world blames ${the(at)}. Sanctions are strong, and the defenders fight with more determination.`, clash: 'Other countries blame both sides, so sanctions stay limited.', answer: `${The(at)} strikes back after an attack on its own people. Many countries understand that, and part of the blame falls on ${the(de)}.` }[opt.cause];
@@ -122,17 +125,17 @@ async function setup() {
   $('#ms', root).textContent = [real && { auto: 'the defender may invade back', yes: 'the defender invades back', no: 'the defender stops at the border' }[opt.counter], opt.world ? 'blockade and sanctions count' : 'no blockade or sanctions', opt.help ? 'partners send weapons' : 'no help from partners', opt.first && `${(opt.first === 'A' ? A : B).name} strikes first`, opt.drones > 1 && 'twice as many drones', !noNuke && (opt.nuclear ? 'the run stops at nuclear risk' : 'nuclear weapons are left out')].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
   $('#result', root).hidden = true; $('#theatre', root).classList.remove('ended'); await stage(1, true); $('#now', root).innerHTML = '<p>The forces are in place. Press Go to start the war, or tap a number to see what is behind it.</p>';
 }
-/** Plays one run in the model and prepares the map and the bars for it. */
+/** Fights one run in the model and prepares the map and the bars for it. */
 async function stage(seed, preview) {
-  const T = [], s = S, z = play(s, seed, T, preview ? 0 : 1), f = s.opt.field; if (isReal(f) && !atlas) { try { atlas = await loadTheatre(); } catch { $('#now', root).innerHTML = '<p>The map did not load. Check your connection, or choose another battlefield.</p>'; return false; } } if (s !== S) return false;
-  const war = { A: s.A, B: s.B, field: f, trace: T, end: z, reach: f === 'attackB' ? s.rba : s.rab, map: atlas, seed }, { at, de } = roles(A, B, f), n = T.length; run = { T, z, war, seed, preview, ev: preview ? [] : events(s, T, z), next: 0 }; t = 0; seenWeek = -1; stop = null; $('#theatre', root).classList.remove('stopping');
+  const T = [], s = S, set = s.opt.goal; if (preview) s.opt.goal = set ?? 0; const z = play(s, seed, T, preview ? 0 : 1), f = s.opt.field; s.opt.goal = set; if (isReal(f) && !atlas) { try { atlas = await loadTheatre(); } catch { $('#now', root).innerHTML = '<p>The map did not load. Check your connection, or choose another battlefield.</p>'; return false; } } if (s !== S) return false;
+  const war = { A: s.A, B: s.B, field: f, trace: T, end: z, reach: f === 'attackB' ? s.rba : s.rab, back: f === 'attackB' ? s.rab : s.rba, map: atlas, seed }, { at, de } = roles(A, B, f), n = T.length; run = { T, z, war, seed, preview, ev: preview ? [] : events(s, T, z), next: 0 }; t = 0; seenWeek = -1; if (stop) leave();
   $('#sl', root).max = n; $('#sl', root).disabled = preview; $('#tt', root).textContent = isReal(f) ? `${The(at)} attacks ${the(de)}` : `${A.name} v ${B.name}`; $('#ts', root).textContent = isReal(f) ? '' : fieldName(A, B, f); $('#cv', root).setAttribute('aria-label', `Map of the war between ${the(A)} and ${the(B)}. ${fieldName(A, B, f)}.`);
   bars(true); fit(); map.load(war); key(); if (!preview && isReal(f)) fallen(); $('#ticks', root).innerHTML = run.ev.filter(e => e.w && !e.end).map(e => `<i class="${e.s || 'n'}${e.stop ? ' st' : ''}" style="--x:${((e.w - .5) / n).toFixed(4)}"></i>`).join(''); frameNow(); return true;
 }
 
 // ---------- running ----------
 async function go() {
-  const id = ++job, args = { A, B, geo: D.geo, opt: { ...opt }, runs: RUNS }; pause(); const s = S = prepare(A, B, D.geo, { ...opt }); $('#result', root).hidden = true; $('#theatre', root).classList.remove('ended'); $('#now', root).innerHTML = `<p>Fighting this war ${RUNS} times to find a typical run…</p>`; toMap();
+  if (worker && waiting.size) { worker.terminate(); worker = undefined; waiting.clear(); } const id = ++job, args = { A, B, geo: D.geo, opt: { ...opt }, runs: RUNS }; pause(); const s = S = prepare(A, B, D.geo, { ...opt }); $('#result', root).hidden = true; $('#theatre', root).classList.remove('ended'); $('#now', root).innerHTML = `<p>Fighting this war ${RUNS} times to find a typical run…</p>`; toMap();
   const r = await ask('run', args); if (id !== job || s !== S) return; Object.assign(S, r, { more: null }); ask('why', { ...args, z: S.ends[0].typical }).then(d => { if (id !== job) return; s.more = d; if (!$('#result', root).hidden) result(); });
   if (await stage(S.ends[0].seed, false)) begin();
 }
@@ -148,8 +151,9 @@ function ask(name, args) {
   try { if (!worker) { worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { waiting.get(e.data.id)?.done(e.data.out); waiting.delete(e.data.id); }; worker.onerror = () => { worker = null; for (const q of waiting.values()) q.again(); waiting.clear(); }; }
     return new Promise(done => { waiting.set(id, { done, again: () => here().then(done) }); worker.postMessage({ id, job: name, ...args }); }); } catch { worker = null; return here(); }
 }
+const arrow = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${d < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}"/></svg>`;
 const icon = p => p ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 4.5v15l13-7.5z"/></svg>';
-function button() { const b = $('#pp', root); b.innerHTML = icon(playing); b.setAttribute('aria-label', playing ? 'Pause' : stop ? 'Continue' : 'Play'); }
+function button() { const b = $('#pp', root); b.innerHTML = icon(playing) + (stop ? '<span>Continue</span>' : ''); b.setAttribute('aria-label', playing ? 'Pause' : stop ? 'Continue' : 'Start'); }
 function start() { playing = true; lastTime = 0; button(); requestAnimationFrame(loop); }
 function pause() { playing = false; if (map) button(); }
 function loop(now) {
@@ -159,10 +163,10 @@ function loop(now) {
 }
 function frameNow() {
   if (!run || !$('.stage', root).clientWidth) return; map.render(t, stop?.show); if (!stop && !playing && map.cam && map.cam.k !== 1) requestAnimationFrame(() => { if (!stop && !playing) frameNow(); }); const n = run.T.length, w = Math.min(n, Math.ceil(t)), sl = $('#sl', root); sl.value = t; sl.style.setProperty('--x', t / n); if (w === seenWeek) return; seenWeek = w;
-  const len = S.opt.weeks, now = w ? when(w, len) : 'Start'; $('#wk', root).textContent = now; sl.setAttribute('aria-valuetext', now); bars(false, w); if (asked && !asked.ev) answer(); if (run.preview) return;
+  const len = S.opt.weeks, now = w ? when(w, len) : 'Start'; $('#wk', root).textContent = now; sl.setAttribute('aria-valuetext', now); bars(false, w); if (asked && !asked.ev) answer(); $('[data-tab="moment"]', root).disabled = !stop && !lastStop(w); if (run.preview) return;
   const i = run.ev.findLastIndex(e => e.w <= w && !e.end), e = run.ev[i]; if (!e || t >= n) return; let p = $('#now p', root);
   if (p?.ev !== e) { // the line is rebuilt only when the event changes, so that the "Why?" button never vanishes under a finger
-    $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>${when(e.w, len)}</b> ` : ''}${esc(e.b || e.t)}</p>${e.y ? `<button type="button" class="whyb" data-ev="${i}" aria-label="${e.stop ? 'Look closer:' : 'Why?'} ${esc(e.b || e.t)}">${e.stop ? 'Look closer' : 'Why?'}</button>` : ''}`; p = $('#now p', root); p.ev = e; }
+    $('#now', root).innerHTML = `<p class="${e.s || 'n'}">${e.w ? `<b>${when(e.w, len)}</b> ` : ''}${esc(e.b || e.t)}</p>${e.y ? `<button type="button" class="whyb" data-ev="${i}" aria-label="Why? ${esc(e.b || e.t)}">Why?</button>` : ''}`; p = $('#now p', root); p.ev = e; }
   p.classList.remove('sm'); if (p.scrollHeight > p.clientHeight + 2) p.classList.add('sm');
 }
 function finish() {
@@ -174,36 +178,45 @@ function finish() {
 const slowFrom = e => { const i = run.ev.indexOf(e), was = run.ev.slice(0, i).findLast(q => q.stop)?.w || 0, n = run.T.length; return Math.max(e.w - (n > 60 ? 5 : 2), Math.min(was, e.w - .5), 0); };
 /** Pauses that lie ahead of the point in time on the screen. */
 function aim() { const i = run.ev.findIndex(e => e.stop && slowFrom(e) >= t - .01); run.next = i < 0 ? run.ev.length : i; }
-function look(e, go) {
+/** The last key moment that the war has reached. */
+const lastStop = w => run && !run.preview ? run.ev.findLast(q => q.stop && q.w <= w) : null;
+/** Switches the space below the map between the key moment and the stats. The war stays where it is. */
+function tab(v) {
+  if (v === 'moment' && !stop) { const e = lastStop(Math.min(run.T.length, Math.ceil(t))); if (e) look(e, true, t); return; }
+  if (asked) shut(false); $('#theatre', root).classList.toggle('moment', !!stop && v === 'moment'); $$('#vt button', root).forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === (stop ? v : 'stats'))); if (stop && v === 'moment') trim();
+}
+/** Goes to the key moment before or after this one. `back` remembers how far the war had come. */
+function step(d) { const all = run.ev.filter(q => q.stop), e = all[all.indexOf(stop.e) + d], far = Math.max(stop.back || 0, stop.go ? stop.e.w : 0); if (e) look(e, stop.go, e.w < far ? far : 0); }
+function look(e, go, back = 0) {
   pause(); if (asked) shut(false); if (!$('#theatre', root).classList.contains('ended')) $('#theatre', root).classList.remove('ended'); const all = run.ev.filter(q => q.stop), first = all.filter(q => q.stop.part), S1 = e.stop, a = slowFrom(e), n = run.T.length; run.next = run.ev.indexOf(e) + 1;
-  stop = { e, a, go, t0: 0, show: { ...S1.focus, tick: 0 } }; const turns = all.filter(q => !q.stop.part), place = S1.part ? `The opening, part ${first.indexOf(e) + 1} of ${first.length}` : `Turning point ${turns.indexOf(e) + 1} of ${turns.length}`, at = w => w ? when(w, S.opt.weeks) : 'Start';
-  $('#stop', root).innerHTML = `<div class="ah"><div><small>${at(e.w)}. ${place}</small><h3>${esc(S1.title)}</h3></div><button type="button" class="btn" data-go="1">Continue</button></div><div class="sg"><p>${esc(S1.text)}</p>
+  stop = { e, a, go, back, t0: 0, show: { ...S1.focus, tick: 0 } }; const turns = all.filter(q => !q.stop.part), place = S1.part ? `The opening, part ${first.indexOf(e) + 1} of ${first.length}` : `Key moment ${turns.indexOf(e) + 1} of ${turns.length}`, at = w => w ? when(w, S.opt.weeks) : 'Start';
+  $('#stop', root).innerHTML = `<div class="ah"><div><small>${at(e.w)}. ${place}</small><h3>${esc(S1.title)}</h3></div><div class="steps"><button type="button" data-step="-1" aria-label="Key moment before this one"${all[0] === e ? ' disabled' : ''}>${arrow(-1)}</button><button type="button" data-step="1" aria-label="Next key moment"${all.at(-1) === e ? ' disabled' : ''}>${arrow(1)}</button></div></div><div class="sg"><p>${esc(S1.text)}</p>
     <table class="ft"><thead><tr><th scope="col">${S.opt.weeks > 52 && S1.from ? 'Last stop → now' : S1.from ? `Week ${S1.from} → ${e.w}` : `Start → week ${e.w}`}</th><th scope="col"><i class="sym a"></i>${esc(A.name)}</th><th scope="col"><i class="sym b"></i>${esc(B.name)}</th></tr></thead><tbody>${S1.facts.map(([l, a0, a1, b0, b1]) => `<tr><th scope="row">${l}</th>${[[a0, a1], [b0, b1]].map(([u, v]) => `<td>${u === v ? `<b>${esc(v)}</b>` : `<span>${esc(u)} →</span> <b>${esc(v)}</b>`}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="nx"><b>What follows.</b> ${esc(S1.next)}</p></div><div class="sf">${e.y ? `<button type="button" class="whyb" data-ev="${run.ev.indexOf(e)}">Why?</button>` : ''}<label class="sw"><input type="checkbox"${stops ? ' checked' : ''}><span>Stop at key moments</span></label></div>`;
-  $('#theatre', root).classList.add('stopping'); trim(); $('#stop', root).focus({ preventScroll: true }); button(); if (still.matches) { t = e.w; stop.show = { ...S1.focus, tick: 1.4, calm: true }; frameNow(); } else requestAnimationFrame(replay);
+  $('#theatre', root).classList.add('stopping'); button(); tab('moment'); $('#stop', root).focus({ preventScroll: true }); if (still.matches) { t = e.w; stop.show = { ...S1.focus, tick: 1.4, calm: true }; frameNow(); } else requestAnimationFrame(replay);
   if (e.w > n) t = n;
 }
-/** Plays the weeks before the moment in slow motion. Then the scene stays alive until the reader goes on. */
+/** Shows the weeks before the moment in slow motion. Then the scene stays alive until the reader goes on. */
 /** On a small screen the card leaves out the least important rows, so that map and card fit together. */
-function trim() { if (innerWidth >= 700) return; const box = $('#stop', root), top = $('#theatre', root).getBoundingClientRect().top, l = $$('tbody tr', box); while (l.length > 1 && box.getBoundingClientRect().bottom - top > ruler.offsetHeight - 8) l.splice(-2, 1)[0].remove(); }
+function trim() { if (innerWidth >= 700) return; const box = $('#stop', root); box.classList.remove('tight'); const top = $('#theatre', root).getBoundingClientRect().top, l = $$('tbody tr', box); while (l.length > 1 && box.getBoundingClientRect().bottom - top > ruler.offsetHeight - 8) l.splice(-2, 1)[0].remove(); box.classList.toggle('tight', box.getBoundingClientRect().bottom - top > ruler.offsetHeight - 8); }
 function replay(now) {
   if (!stop || root.hidden) return; const q = stop; q.t0 ||= now; const s = (now - q.t0) / 1000, u = Math.min(1, s / 3.6), T = Math.min(run.T.length - .001, q.e.w); t = q.a + (T - q.a) * u * u * (3 - 2 * u); q.show.tick = s; frameNow(); if (s < 90) requestAnimationFrame(replay);
 }
-function leave() { stop = null; $('#theatre', root).classList.remove('stopping'); button(); }
-function resume() { const q = stop; if (!q) return; if (asked) shut(false); t = Math.min(run.T.length - .001, q.e.w); leave(); if (q.go || t < run.T.length - 1) start(); else frameNow(); }
+function leave() { stop = null; $('#theatre', root).classList.remove('stopping', 'moment'); tab('stats'); button(); }
+function resume() { const q = stop; if (!q) return; if (asked) shut(false); t = Math.min(run.T.length - .001, Math.max(q.e.w, q.back)); aim(); leave(); if (q.go || t < run.T.length - 1) start(); else frameNow(); }
 
 // ---------- the numbers ----------
-const thousand = x => x >= 1 ? num(x >= 100 ? Math.round(x / 10) * 10 : x) + ',000' : x > .05 ? num(x * 1000) : '0', crowd = x => x >= 1000 ? `${(x / 1000).toFixed(2)} billion` : `${x >= 20 ? num(x) : f1(x).replace('.0', '')} million`;
+const thousand = x => x < .05 ? '0' : k(x), crowd = x => x >= 1000 ? `${(x / 1000).toFixed(2)} billion` : `${x >= 20 ? num(x) : f1(x).replace('.0', '')} million`;
 /** The rows below the map. id: the question in why.js that explains the row. get: the two values in a week. first: the values at the start. top: a fixed full length of the bar. */
 function metrics() {
   const f = run.war.field, T = run.T, s0 = T.start, ships = n => n.assets.major + n.assets.cap, less = (n, r) => [n[0] * r.sx / r.sx0, n[1] * r.sy / r.sy0], people = { id: 'pop', name: 'Population', get: () => [A.pop, B.pop], show: crowd, first: [A.pop, B.pop] };
   if (f === 'sea') { const n = [ships(A), ships(B)], a = [s0.a.A, s0.b.A]; return [people, { id: 'ships', name: 'Warships and submarines', get: r => less(n, r), show: num, first: n }, { id: 'ships', name: 'Combat aircraft', get: r => less(a, r), show: num, first: a }, { id: 'ships', name: 'Strength at sea that is left', get: r => [r.sx / r.sx0, r.sy / r.sy0], show: pct, first: [1, 1], top: 1 }]; }
   const real = isReal(f), far = real && run.war.reach.type !== 'land', hill = f === 'mountains', sw = f === 'attackB', two = (g, r) => sw ? [g(r.b), g(r.a)] : [g(r.a), g(r.b)], st = g => two(g, s0), away = r => far && !r.landed, side = (a, b) => sw ? [b, a] : [a, b];
   const close = r => side(...r.c).map(v => Math.min(1, Math.max(0, v))), m = [people];
-  m.push({ id: 'men', name: 'Soldiers in the ground fight', get: r => side(away(r) ? 0 : r.a.T, r.b.T), show: thousand, first: side(far ? 0 : s0.a.T, s0.b.T) }, { id: 'lost', name: 'Casualties', get: r => two(q => q.lost, r), show: thousand, first: [0, 0] });
+  m.push({ id: 'men', name: 'Soldiers in the ground fight', get: r => side(away(r) ? 0 : atFront(r.a.T), atFront(r.b.T)), show: thousand, first: side(far ? 0 : s0.a.T, s0.b.T) }, { id: 'lost', name: 'Casualties', get: r => two(q => q.lost, r), show: thousand, first: [0, 0] });
   if (!far) m.push({ id: 'guns', name: 'Tanks and artillery', get: r => two(q => q.F, r), show: num, first: st(q => q.F * (hill ? .35 : 1)) }); m.push({ id: 'dro', name: 'Drones, counted in tanks', get: r => side(away(r) ? 0 : r.a.Dr, r.b.Dr), show: num, first: side(far ? 0 : s0.a.Dr * (hill ? .75 : 1), s0.b.Dr * (hill ? .75 : 1)) }, { id: 'air', name: 'Combat aircraft', get: r => two(q => q.A, r), show: num, first: st(q => q.A) });
-  if (far && run.war.reach.navy > .02) { const { at, de } = roles(A, B, f), n = [ships(at) * run.war.reach.navy, ships(de)], g = v => side(v[0], v[1]); if (n[0] + n[1] > .5) m.push({ id: 'ships', name: 'Warships and submarines', get: r => g(less(n, r)), show: num, first: g(n) }); }
-  m.push({ id: 'ammo', name: 'Weeks of ammunition in store', get: r => two(q => Math.min(52, q.S), r), show: v => v < .05 ? 'none' : v < 10 ? f1(v) : v > 51.9 ? '52+' : num(v), first: st(q => q.S) }, { id: 'sky', name: 'Control of the sky', get: r => two(q => q.sup, r), show: pct, first: [0, 0], top: 1 }, { id: 'dmg', name: 'Damage from strikes', get: r => two(q => Math.min(1, q.hurt), r), show: pct, first: [0, 0], top: 1 }, ...(S.opt.world ? [{ id: 'trade', name: 'Trade still open', get: r => side(openTrade(r, 0), openTrade(r, 1)), show: pct, first: [1, 1], top: 1 }] : []), { id: 'end', name: 'How close to collapse', get: close, show: pct, first: [0, 0], top: 1 }); return m;
+  if (real) { const { at, de } = roles(A, B, f), n = [ships(at) * run.war.reach.navy, ships(de) * run.war.back.fleet], g = v => side(v[0], v[1]); if (n[0] + n[1] > .5 && (!far || run.war.reach.navy > .02)) m.push({ id: 'ships', name: 'Warships and submarines', get: r => g(less(n, r)), show: num, first: g(n) }); }
+  m.push({ id: 'ammo', name: 'Weeks of ammunition in store', get: r => two(q => Math.min(52, q.S), r), show: store, first: st(q => q.S) }, { id: 'sky', name: 'Control of the sky', get: r => two(q => q.sup, r), show: pct, first: [0, 0], top: 1 }, { id: 'dmg', name: 'Damage from strikes', get: r => two(q => Math.min(1, q.hurt), r), show: pct, first: [0, 0], top: 1 }, ...(S.opt.world ? [{ id: 'trade', name: 'Trade still open', get: r => side(openTrade(r, 0), openTrade(r, 1)), show: pct, first: [1, 1], top: 1 }] : []), { id: 'end', name: 'How close to collapse', get: close, show: pct, first: [0, 0], top: 1 }); return m;
 }
 /** The key uses the same drawings as the map. Closed, it shows what one symbol stands for. Open, it explains every sign. */
 function key() {
@@ -212,9 +225,11 @@ function key() {
   $('#kb', root).innerHTML = `<h3>One symbol on the map stands for</h3><ul>${amount.map(item).join('')}${amount.some(q => q.type === 'men') ? item({ type: 'part', side: 'a', text: 'Pale: part of that' }) : ''}</ul><h3>Other signs on the map</h3><ul>${signs.map(item).join('')}</ul>`;
   $$('#kb canvas', root).forEach(c => keyIcon(c, c.dataset.k, map.c, c.dataset.s)); $$('#ks canvas', root).forEach(c => smallIcon(c, c.dataset.m, map.c));
 }
-/** Adds the moments when the front reaches a capital. */
+/** Adds the moments when the front reaches a capital. Where the capital is a goal of the main attack, the story already tells how it falls. */
 function fallen() {
+  const goals = run.T.start?.goals;
   for (const [c, soil, at] of [['a', 'b', map.capitalAt], ['b', 'a', map.homeAt]]) {
+    if (goals?.[c]?.some(q => q[5] & 1)) continue;
     const r = run.T.find(q => q.landed && q.soil === soil && Math.abs(q.x) >= at && (c === 'a' ? q.x > 0 : q.x < 0)); if (!r) continue; const e = capitalFalls(S, run.T, r.w, c, r.D), gap = run.T.length > 60 ? 6 : 2; if (r.w >= run.z.week || run.ev.some(q => q.stop && Math.abs(q.w - r.w) < gap)) e.stop = null;
     const i = run.ev.findIndex(q => q.w > r.w || q.end); run.ev.splice(i < 0 ? run.ev.length : i, 0, e);
   } chain(S, run.T, run.ev);
@@ -232,7 +247,7 @@ function bars(first, w = 0) {
 // ---------- why? ----------
 /** Opens the explanation of a number or of a key moment in the place of the numbers. The war waits until it is closed. */
 function open(topic, from, ev = null) { held = 0; const resume = playing || asked?.resume; pause(); asked = { topic, ev, resume, back: from.dataset.why ? `[data-why="${topic}"]` : '.whyb' }; answer(); $('#board', root).classList.add('asking'); $('#ask', root).focus({ preventScroll: true }); }
-function shut(go = true) { if (!asked) return; const { resume, back } = asked; asked = null; $('#board', root).classList.remove('asking'); if (!go) return; $((stop ? '#stop ' : '') + back, root)?.focus({ preventScroll: true }); if (resume && !stop && t < run.T.length) start(); }
+function shut(go = true) { if (!asked) return; const { resume, back } = asked; asked = null; $('#board', root).classList.remove('asking'); if (!go) return; $((stop && $('#theatre', root).classList.contains('moment') ? '#stop ' : '#bars,#now ').split(',').map(q => q.trim() + ' ' + back).join(','), root)?.focus({ preventScroll: true }); if (resume && !stop && t < run.T.length) start(); }
 function answer() {
   const { topic, ev } = asked, w = ev ? ev.w : Math.min(run.T.length, Math.ceil(t)), q = reason(S, run, topic, w), side = ev?.y[1]; if (side) q.blocks.sort((a, b) => (b.c === side) - (a.c === side));
   $('#ask', root).innerHTML = `<div class="ah"><h3>${ev ? esc(ev.b || ev.t) : q.title}</h3><button type="button" class="x">Close</button></div><p class="what"><b>${w ? when(w, S.opt.weeks) : 'Start'}.</b> ${esc(q.what)}</p>${causes(q)}`;
@@ -258,11 +273,11 @@ function result() {
     <section><h3>What decided it</h3>${!m ? '<p class="note">Working it out…</p>' : `${mine !== top ? '<p class="note">This part explains the most common ending.</p>' : ''}<p class="note">${esc(m.factors.intro)}</p><ol class="why2">${m.factors.top.map(q => `<li><b>${esc(q.name)}</b><p>${esc(q.text)}</p>${q.what ? `<p class="wh">${esc(q.what)}</p>` : ''}</li>`).join('')}</ol>${[m.factors.but, m.factors.need].filter(Boolean).map(q => `<p>${esc(q)}</p>`).join('')}`}</section>
     <section><h3>How ${RUNS} runs ended</h3><p class="note">Each run changes the luck and the true strength of both sides a little, because public counts are uncertain. Tap an ending to watch a run that ends that way.</p>
       <div class="ends">${E.map(e => `<button type="button" data-end="${e.key}"><span>${esc(e.label)}</span><b>${e.share < .005 ? '<1%' : pct(e.share)}</b><i class="bar"><i class="${e.side}" style="width:${Math.max(.6, e.share * 100)}%"></i></i></button>`).join('')}</div>
-      <p><button type="button" class="btn ghost" data-again="1">Play another run</button></p>${E.filter(e => e.side === top.side).reduce((t, e) => t + e.share, 0) > .95 ? '<p class="note">Almost every run has the same winner. That means the gap is large in this model. It does not make the result certain in reality.</p>' : ''}</section>
+      <p><button type="button" class="btn ghost" data-again="1">Simulate another run</button></p>${E.filter(e => e.side === top.side).reduce((t, e) => t + e.share, 0) > .95 ? '<p class="note">Almost every run has the same winner. That means the gap is large in this model. It does not make the result certain in reality.</p>' : ''}</section>
   </div><div>
     <section><h3>Key moments</h3><ol class="tl${S.opt.weeks > 52 ? ' long' : ''}">${run.ev.map((e, i) => `<li class="${e.s || 'n'}"><b>${e.w ? when(e.w, S.opt.weeks) : 'Start'}</b><div><span>${esc(e.t)}</span>${e.y ? deeper(e, i) : ''}</div></li>`).join('')}</ol></section>
-    <section><h3>The same two on other battlefields</h3>${!m ? '<p class="note">Working it out…</p>' : `<div class="flds">${m.fields.filter(o => o.field !== f).map(o => `<button type="button" data-field="${o.field}"><span>${esc(fieldName(A, B, o.field))}</span><b>${esc(verdict(o))}</b>${stack(o)}</button>`).join('')}</div><p class="note">Blue shows wins for ${esc(the(A))}, red wins for ${esc(the(B))}. Grey means no winner${S.odds.nuclearA + S.odds.nuclearB || m.fields.some(o => o.nuke) ? ', and stripes mean that the run stopped at nuclear risk' : ''}. Tap a battlefield to play it.</p>`}</section>
+    <section><h3>The same two on other battlefields</h3>${!m ? '<p class="note">Working it out…</p>' : `<div class="flds">${m.fields.filter(o => o.field !== f).map(o => `<button type="button" data-field="${o.field}"><span>${esc(fieldName(A, B, o.field))}</span><b>${esc(verdict(o))}</b>${stack(o)}</button>`).join('')}</div><p class="note">Blue shows wins for ${esc(the(A))}, red wins for ${esc(the(B))}. Grey means no winner${S.odds.nuclearA + S.odds.nuclearB || m.fields.some(o => o.nuke) ? ', and stripes mean that the run stopped at nuclear risk' : ''}. Tap a battlefield to simulate that war.</p>`}</section>
     <section><h3>What this leaves out</h3>${L.note ? `<p>${esc(L.note)}</p>` : ''}${L.sides.map(q => `<p>${esc(q.text)}</p>${q.al.length ? `<ul class="who">${q.al.map(([n, p]) => `<li>${esc(n)} <b>${p}%</b></li>`).join('')}</ul>` : ''}`).join('')}${L.tested ? `<p>${esc(L.tested)}</p>` : ''}<p class="note">${L.sides.some(q => q.al.length) ? 'The percentages are this site’s own estimates. ' : ''}The model also ignores leaders, weather, terrorism and what happens after the fighting ends.</p></section>
   </div></div>
-  <p class="links">More about <a href="#nation-${A.iso.toLowerCase()}">${esc(the(A))}</a>, <a href="#nation-${B.iso.toLowerCase()}">${esc(the(B))}</a> and <a href="#method">how the scores are made</a>.</p>`;
+  <p class="links">More about <a href="#nation-${A.iso.toLowerCase()}">${esc(the(A))}</a>, <a href="#nation-${B.iso.toLowerCase()}">${esc(the(B))}</a> and <a href="#how">how a simulated war works</a>.</p>`;
 }

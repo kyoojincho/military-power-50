@@ -20,7 +20,12 @@ export function missile(x, c, from, to, col, u, stop = 1) {
 export const arcAt = (from, to, q) => { const L = Math.hypot(to[0] - from[0], to[1] - from[1]), lift = Math.min(80, L * .3); return [lerp(from[0], to[0], q), lerp(from[1], to[1], q) - lift * 4 * q * (1 - q)]; };
 /** A ring that spreads from a place, to draw the eye there. */
 export function pulse(x, X, Y, col, u, r = 34) { for (const k of [0, .5]) { const t = (u + k) % 1; x.save(); x.globalAlpha = .75 * (1 - t); x.strokeStyle = col; x.lineWidth = 2.4; x.beginPath(); x.arc(X, Y, 8 + r * t, 0, TAU); x.stroke(); x.restore(); } }
-/** A small label on a plate, such as "+12 km". */
+/** A small label on a plate, such as "+12 km". It stays inside the picture: W and H, or a box [left, top, right, bottom] when the camera is close. `box.avoid` lists boxes that it must not cover. */
 export function plate(x, c, X, Y, text, col, W, H) {
-  x.save(); x.font = '700 13px Archivo, sans-serif'; const w = x.measureText(text).width + 14, h = 21; X = clamp(X, w / 2 + 4, W - w / 2 - 4); Y = clamp(Y, h / 2 + 4, H - h / 2 - 4); x.fillStyle = col; x.strokeStyle = c.paper; x.lineWidth = 3; x.beginPath(); x.roundRect(X - w / 2, Y - h / 2, w, h, 5); x.stroke(); x.fill(); x.fillStyle = c.paper; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, X, Y + .5); x.restore();
+  const [x0, y0, x1, y1] = Array.isArray(W) ? W : [0, 0, W, H];
+  x.save(); x.font = '700 13px Archivo, sans-serif'; const w = x.measureText(text).width + 14, h = 21; X = clamp(X, x0 + w / 2 + 4, x1 - w / 2 - 4); Y = clamp(Y, y0 + h / 2 + 4, y1 - h / 2 - 4);
+  for (const [l, t, r, b] of W.avoid || []) if (X + w / 2 > l - 4 && X - w / 2 < r + 4 && Y + h / 2 > t - 4 && Y - h / 2 < b + 4) { const q = [[X, b + h / 2 + 6], [X, t - h / 2 - 6], [l - w / 2 - 6, Y], [r + w / 2 + 6, Y]].filter(([u, v]) => u - w / 2 >= x0 + 3 && u + w / 2 <= x1 - 3 && v - h / 2 >= y0 + 3 && v + h / 2 <= y1 - 3).sort((m, n) => Math.hypot(m[0] - X, m[1] - Y) - Math.hypot(n[0] - X, n[1] - Y))[0]; if (q) [X, Y] = q; }
+  x.fillStyle = col; x.strokeStyle = c.paper; x.lineWidth = 3; x.beginPath(); x.roundRect(X - w / 2, Y - h / 2, w, h, 5); x.stroke(); x.fill(); x.fillStyle = c.paper; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, X, Y + .5); x.restore();
 }
+/** A box of goods. */
+export function crate(x, c, X, Y, col, z = 1) { const s = 11 * z; x.save(); x.fillStyle = col; x.strokeStyle = c.paper; x.lineWidth = 1.8; x.beginPath(); x.rect(X - s / 2, Y - s / 2, s, s); x.stroke(); x.fill(); x.lineWidth = 1.3; x.beginPath(); x.moveTo(X - s / 2, Y); x.lineTo(X + s / 2, Y); x.moveTo(X, Y - s / 2); x.lineTo(X, Y); x.stroke(); x.restore(); }

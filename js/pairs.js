@@ -7,12 +7,12 @@ export const RIVALS = [
     ['USA', 'IRN', { field: 'attackA', cause: 'clash' }, 'The United States has blockaded Iranian ports since the spring of 2026.'],
     ['KOR', 'PRK', { field: 'attackB', cause: 'grab' }, 'The Korean War stopped in 1953 with a ceasefire. A peace treaty was never signed.'],
     ['CHN', 'TWN', { field: 'attackA', cause: 'grab', help: true }, 'China claims Taiwan, and rehearsed a blockade of the island’s main ports in December 2025.'],
-    ['IND', 'PAK', { field: 'attackA', cause: 'answer', weeks: 26 }, 'An attack that killed 26 people in Kashmir led to four days of fighting in May 2025.']]],
+    ['IND', 'PAK', { field: 'attackA', cause: 'answer' }, 'An attack that killed 26 people in Kashmir led to four days of fighting in May 2025.']]],
   ['Disputed land or sea', [
     ['CHN', 'IND', { field: 'attackA', cause: 'clash' }, 'The border in the Himalayas is disputed. Soldiers of both countries died there in a clash in 2020.'],
     ['CHN', 'JPN', { field: 'sea', cause: 'clash', weeks: 26 }, 'Both claim the islands that Japan calls Senkaku and China calls Diaoyu.'],
     ['CHN', 'VNM', { field: 'attackA', cause: 'clash' }, 'They fought a border war in 1979, and both claim islands in the South China Sea.'],
-    ['GRC', 'TUR', { field: 'sea', cause: 'clash', weeks: 26 }, 'Both are members of NATO, but they dispute islands, airspace and sea borders in the Aegean.'],
+    ['GRC', 'TUR', { field: 'attackB', cause: 'clash' }, 'Both are members of NATO, but they dispute islands, airspace and sea borders in the Aegean.'],
     ['DZA', 'MAR', { field: 'attackA', cause: 'clash' }, 'Their border has been closed since 1994, and they support opposite sides in Western Sahara.'],
     ['EGY', 'ETH', { field: 'attackA', cause: 'clash' }, 'Ethiopia’s new dam on the Nile controls water on which Egypt depends.'],
     ['RUS', 'JPN', { field: 'sea', cause: 'clash', weeks: 26 }, 'Both claim the southern Kuril Islands, and they never signed a peace treaty after 1945.'],
@@ -36,7 +36,7 @@ const IN = {
   Africa: 'DZA MAR ETH ZAF AGO NGA SDN', 'The Americas': 'USA CAN BRA COL CHL MEX PER ARG',
 };
 const HOME = {}; for (const [name, l] of Object.entries(IN)) for (const i of l.split(' ')) HOME[i] = name;
-/** All pairs of the fifty nations that share a border or are separated by a narrow stretch of sea, sorted by continent. */
+/** All pairs of the 50 nations that share a border or are separated by a narrow stretch of sea, sorted by continent. */
 export function neighbours(D) {
   const out = Object.fromEntries([...Object.keys(IN), 'Between two continents'].map(k => [k, []])), rank = i => D.by[i]?.rank ?? 99;
   for (const [set, sea] of [[D.geo.land, false], [D.geo.narrow, true]]) for (const key of set) { let [a, b] = key.split('-'); if (rank(a) > 50 || rank(b) > 50) continue; if (rank(b) < rank(a)) [a, b] = [b, a]; out[HOME[a] === HOME[b] ? HOME[a] : 'Between two continents'].push({ a, b, sea }); }

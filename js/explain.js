@@ -11,6 +11,14 @@ const months = m => m === 1 ? 'one month' : `${m} months`;
 export const span = w => { if (w === 13) return 'three months'; if (w === 26) return 'six months'; if (w <= 16) return w === 1 ? 'one week' : `${w} weeks`; if (w < 50) return `about ${months(Math.round(w / 4.35))}`; let y = Math.floor(w / 52), m = Math.round(w % 52 / 4.35); if (m === 12 || y === 0) { y++; m = 0; } return (y === 1 ? 'a year' : `${{ 2: 'two', 3: 'three', 4: 'four', 5: 'five' }[y] || y} years`) + (m ? ` and ${months(m)}` : ''); };
 /** A point in time for the clock and the list of events. */
 export const when = (w, n) => n <= 52 ? `Week ${w}` : `Year ${Math.floor((w - 1) / 52) + 1}, week ${(w - 1) % 52 + 1}`;
+/** What a further year means in which nothing was decided. `air` holds the aircraft of both sides: [name, a year ago, now]. */
+export function onwards(year, air) {
+  if (year < 2) return 'At this pace, neither side would give up in the next five years.';
+  if (year === 2) return 'Neither side can force a decision. People grow tired of the war, so the armies bear fewer losses than at the start.';
+  if (year > 3) return 'Another year like this would change little. Real wars of this kind often end with a ceasefire, which the simulation leaves out.';
+  const more = air.filter(q => q[2] > q[1] * 1.03), less = air.filter(q => q[2] < q[1] * .97);
+  return more.length === 2 ? 'Both sides have more aircraft than a year ago, because the factories now make more than are lost.' : less.length === 2 ? 'Both sides have fewer aircraft than a year ago, because the factories cannot replace what is lost.' : more.length ? `Only ${more[0][0]} has more aircraft than a year ago. That can tip the balance slowly.` : 'Factories now replace most of what is lost, so the war can go on like this for a long time.';
+}
 const inWeek = w => w <= 52 ? `in week ${w}` : `after ${span(w)}`, weary = w => w > 70 ? ' By then its people were also tired of the war.' : '';
 export const isReal = f => f === 'attackA' || f === 'attackB';
 export const roles = (A, B, f) => f === 'attackB' ? { at: B, de: A, a: 'B', b: 'A' } : { at: A, de: B, a: 'A', b: 'B' };

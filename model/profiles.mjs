@@ -1148,6 +1148,31 @@ export default {
     ],
     src: [],
   },
+  ZAF: {
+    capital: "Pretoria", at: [28.19,-25.75], region: "Southern Africa",
+    why: "South Africa exports coal and food, makes its own artillery shells and has a growing number of young people. The armed forces are worn out. Defence gets only about 0.7% of the economy, and most of the large warships and many aircraft wait for repairs.",
+    up: [
+      "Coal mines and farms produce more than the country needs.",
+      "The arms industry makes artillery shells, armoured vehicles and drones.",
+      "No strong army stands on any border."
+    ],
+    down: [
+      "The defence budget of 2026/27 is smaller than the one of the year before.",
+      "The four frigates and three submarines are not available at the planned level, because the money for repairs is missing.",
+      "South Africa lost 14 soldiers in eastern Congo in January 2025 and brought the troops home a few months later."
+    ],
+    allies: [
+      ["Southern African Development Community (SADC), 16 members", "pact", "Mutual Defence Pact, 2003. An attack on one member calls for joint action, and each member decides how to take part.", "Members have fought together in Mozambique and in eastern Congo. South Africa has the largest economy and arms industry among them, so the others could add little.", 30],
+      ["China and Russia", "none", "No defence treaty. All three belong to the BRICS group.", "The navies have trained together off the South African coast.", 1]
+    ],
+    src: [
+      ["Frigates and submarines not available, answer of the defence minister, December 2026 (Parliamentary Monitoring Group)", "https://pmg.org.za/committee-question/42199/"],
+      ["The defence budget of 2026/27 and the state of the forces (Eyewitness News)", "https://www.ewn.co.za/2026/12/22/sandf-readiness-under-scrutiny-as-maintenance-falls-by-the-wayside"],
+      ["Defence spending of about 0.7% of the economy (Financial Mail)", "https://www.financialmail.businessday.co.za/features/2026-03-12-sandf-welfare-over-warfare/"],
+      ["The SADC Mutual Defence Pact (SADC)", "https://www.sadc.int/pillars/defence"],
+      ["Losses in eastern Congo in January 2025 (allAfrica)", "https://allafrica.com/stories/202503170010.html"]
+    ],
+  },
   KAZ: {
     capital: "Astana", at: [71.43,51.13], region: "Central Asia",
     why: "Kazakhstan is the ninth largest country in the world and has a large stock of Soviet-era tanks, artillery and air defence. Oil, gas and grain are exported. The active force is small for the size of the country, and nearly all weapons are Russian designs.",

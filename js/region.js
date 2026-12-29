@@ -9,7 +9,7 @@ const { clamp, teff, strain } = kit;
 export function cast(by) {
   const out = { ...by }; for (const [iso, e] of Object.entries(EXTRA)) { const b = by[e.like], o = { ...b, iso, name: e.name, pop: e.pop, star: 0, rank: null, extra: true, group: !!e.group, allies: [] }; for (const [k, v] of Object.entries(e.set)) o[k] = { ...b[k], ...v }; out[iso] = o; } return out;
 }
-export const START = { weeks: 52, warning: 'surprise', far: 'open', nuclear: true, join: {}, extra: {} };
+export const START = { weeks: 260, warning: 'surprise', far: 'open', nuclear: true, join: {}, extra: {} };
 
 /** Prepares one scenario. `join`: per partner 'in', 'out' or nothing (then the chance decides). */
 export function setUp(by, tid, sid, options = {}) {
@@ -32,7 +32,7 @@ export function willing(S, q, now) {
 const BOMBS = .036;                                                             // damage per aircraft. Lower than in a war of two, because the same aircraft also support the fronts of several nations.
 const seaOf = (x, here) => kit.seaPower({ ...x.s, p: x.s.p, Dr: x.s.Dr * (x.q.who.abroad ? .15 : Math.max(x.q.who.a, x.q.who.n)) * (x.q.who.n ? x.q.who.wet ?? 1 : 0) }, x.q.who.n * x.q.share, x.q.who.a * x.q.share * .8 * (x.q.who.wet ?? 1), x.q.who.m * x.q.share * (x.q.who.wet ?? 1)) * here;
 
-/** Plays one run. The trace gets one row per week with the state and the actions of every nation. */
+/** Fights one run. The trace gets one row per week with the state and the actions of every nation. */
 export function fight(S, seed, tr = null, noise = 1) {
   const { C, opt: o, T } = S, r = rng(seed), g = kit.shakeRules(r, noise), even = () => 1 / (1 + Math.exp(-1.702 * r())), mood = [r(), r()], W = o.weeks, limited = o.far === 'limited', warned = o.warning === 'warning';
   const X = S.N.map((q, i) => { const s = kit.start(kit.shake(q.p, r, noise)), z = .7 * mood[q.att ? 0 : 1] + .714 * r(); return { i, q, iso: q.iso, s, u: 1 / (1 + Math.exp(-1.702 * z)), in: q.first, since: q.first ? 0 : -1, out: null, fl: 1, A0: s.A, D0: s.D, T0: s.T + s.pool, hit: 0, sup: 0, c: 0, act: [], san: S.san[i] }; }), by = Object.fromEntries(X.map(x => [x.iso, x])), A = by[C.attacker], D = by[C.target];

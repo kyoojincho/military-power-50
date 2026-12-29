@@ -1,7 +1,7 @@
 // Answers "why?" for every number below the map and for every key moment.
 // Each sentence comes from the record of causes that the war model keeps for the run on the screen (see "tally" in engine.js).
 import { the, The, num, pct, f1, list } from './util.js';
-import { seaParts } from './engine.js';
+import { seaParts, atFront, ROOM } from './engine.js';
 import { pos, Pos, k, isReal, roles } from './explain.js';
 import { boycott } from './story.js';
 
@@ -46,7 +46,7 @@ const BLOCK = {
     if (abroad) { const more = Math.min(1.5, Math.max(0, z.w - z.landing) * .06) * q.lift; return { head: k(v.T), lines: [`About ${k(q.lift)} soldiers came ashore ${z.on(z.landing)}.`, more >= .1 && `Ships have brought ${k(more)} more since then.`, v.lost >= .1 && `${k(v.lost)} were killed, wounded or captured.`] }; }
     const near = attacks && !z.far, sends = near && (z.t?.crossed ? 'The enemy is in the country, so the soldiers who had stayed at home now fight as well.' : 'About 70% of the army takes part. The rest guards the country.'); if (!v) return { head: k(v0.T), lines: [sends, v0.pool >= .5 ? `${k(v0.pool)} trained reservists can follow in the first ten weeks.` : 'There are almost no trained reserves.'] };
     const joined = [K.reserve >= .5 && `${k(K.reserve)} reservists`, K.recruits >= .5 && `${k(K.recruits)} recruits`].filter(Boolean);
-    return { head: change(k(v0.T), k(v.T)), lines: [sends, joined.length && `${list(joined)} joined.`, v.lost >= .1 ? `${k(v.lost)} were killed, wounded or captured.` : 'Hardly anyone has been lost yet.'] };
+    return { head: change(k(v0.T), k(atFront(v.T))), lines: [v.T > ROOM * 1.02 ? `${The(n)} now has ${k(v.T)} soldiers under arms. Not more than about three million fit on one front, and the others wait in reserve.` : sends, joined.length && `${list(joined)} joined.`, v.lost >= .1 ? `${k(v.lost)} were killed, wounded or captured.` : 'Hardly anyone has been lost yet.'] };
   },
   lost({ n, m, v, e, K, attacks }, z) {
     if (!v || v.lost < .1) return { head: 'none', lines: [z.far && !z.t?.landed ? 'The armies have not met on the ground.' : 'The fighting has hardly begun.'] };
@@ -119,7 +119,7 @@ export function reason(s, run, topic, w) {
     const [a, b] = real && ia === 'B' ? [sides[1], sides[0]] : sides; if (!a.v?.L || !b.v?.L) return { title: TITLE.front, what: 'The armies have not met on the ground.', blocks: [] };
     const x = Math.abs(t.x || 0), [inv, own, dig] = !real ? [a, b, f === 'mountains' ? 1.45 : 1.2] : t.soil === 'a' ? [b, a, a.p.home] : [a, b, b.p.home], r1 = inv.v.L / (own.v.L * dig), r2 = own.v.L / (inv.v.L * (real ? 1.1 : dig)), [lead, hold, r, cover] = real ? r1 > 1.3 || r1 >= r2 || x < 1 ? [inv, own, r1, dig] : [own, inv, r2, 1.1] : r1 >= r2 ? [inv, own, r1, dig] : [own, inv, r2, dig], low = Math.min(a.p.q, b.p.q), row = fn => sides.map(fn);
     return { title: TITLE.front, blocks: [], what: `An army moves the front only while it is about 1.3 times as strong as an enemy in prepared positions. ${The(lead.n)} is ${against(r)} ${the(hold.n)}, so the front ${r > 1.3 ? 'moves' : 'does not move'}.`,
-      table: [['Soldiers', ...row(q => k(q.v.T))], ['Firepower, counted in tanks', ...row(q => n0(q.v.F + q.v.Dr + q.v.cas))], ['Advantage in skill', ...row(q => q.p.q > low * 1.015 ? pct(q.p.q / low - 1) : 'none')], ['Advantage of prepared positions', ...row(q => q.n === lead.n ? 'none' : pct(cover - 1))]],
+      table: [['Soldiers', ...row(q => k(atFront(q.v.T)))], ['Firepower, counted in tanks', ...row(q => n0(q.v.F + q.v.Dr + q.v.cas))], ['Advantage in skill', ...row(q => q.p.q > low * 1.015 ? pct(q.p.q / low - 1) : 'none')], ['Advantage of prepared positions', ...row(q => q.n === lead.n ? 'none' : pct(cover - 1))]],
       note: `Firepower adds up tanks, artillery, drones and aircraft. ${x >= 1 ? real ? `The front runs ${num(x)} km inside ${the((t.x || 0) > 0 ? de : at)}.` : `The front has moved ${num(x)} km so far.` : real ? 'The front runs at the border.' : 'The front has hardly moved so far.'}` };
   }
   const landing = () => {

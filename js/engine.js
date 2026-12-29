@@ -1,5 +1,5 @@
 // The war model. It runs in the browser (view 2) and in Node (the ranking), so both always use the same rules.
-// One war is played week by week: air, long-range strikes, sea, ground, ammunition, losses.
+// One war is fought week by week: air, long-range strikes, sea, ground, ammunition, losses.
 // Nothing here is a forecast. It turns public counts and stated judgements into a consistent comparison.
 
 import { CAUSES, sanctions, inForce, closed, need, felt, BEAR, WEEKLY } from './economy.js';
@@ -7,8 +7,11 @@ import { CAUSES, sanctions, inForce, closed, need, felt, BEAR, WEEKLY } from './
 // ---------- 1. Turning a nation's record into starting strength ----------
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
-/** Starting strength of one nation. `opt.help`: partners send weapons, `opt.aid`: how willing they are (0 to 1), `opt.drones`: drone multiplier. */
+/** The nation with the inputs that are left when partners stop helping. Only the differences are stored. */
+const lonely = n => { const i = n.own.input; return { ...n, ev: { ...n.ev, ...i.ev }, judged: { ...n.judged, ...i.judged }, scores: { ...n.scores, ...i.scores }, assets: { ...n.assets, ...i.assets }, budget: i.budget ?? n.budget }; };
+/** Starting strength of one nation. `opt.help`: partners send weapons, `opt.aid`: how willing they are (0 to 1), `opt.drones`: drone multiplier. `opt.today`: with the help that it gets now. Without both, it fights alone (n.own, from model/support.mjs). */
 export function derive(n, opt = {}) {
+  const alone = n.own && !opt.help && !opt.today; if (alone) n = lonely(n);
   const a = n.assets, m = n.model, j = n.judged, s = n.scores;
   const ready = n.ev.skill[0] / 100;                                         // share of equipment that works today
   const q = Math.pow(0.6 + 0.04 * j.operate + 0.02 * (j.combat - 3) + 0.02 * (j.c2 - 5), 1.5); // skill of the force
@@ -28,11 +31,11 @@ export function derive(n, opt = {}) {
   const ind = Math.sqrt(m.area * 1000) / 10 + 8 * j.remake + 4;
   const depth = Math.min(500, Math.max(8, 0.4 * Math.sqrt(m.area * 1000)));   // km an invader must advance
   let mob = 0.35 * Math.pow(n.pop, 0.7) * s.will / 5, Fr = F * (0.002 + 0.0018 * j.remake);
-  if (n.iso === 'UKR' && !opt.help) { T *= 0.85; ap *= 0.55; dr *= 0.55; drMax *= 0.55; D *= 0.55; Fr *= 0.5; Mp *= 0.6; mob *= 0.8; } // foreign money and shells cut off
+  if (n.iso === 'UKR' && alone) { T *= .92; mob *= .9; ap *= .8; Fr *= .7; Mp *= .85; dr *= .9; drMax = dr; D *= 1.9; } // no more donated tanks, guns, shells and money. The fall in number and quality of the batteries counts once.
   else if (n.iso === 'UKR') { ap = 0.80; aw = 6; }
   else if (opt.help) { const h = n.help * (opt.aid ?? 1); ap += 0.30 * h; aw += 2 * h; D *= 1 + 0.3 * h; Fr += F * 0.004 * h; dr *= 1 + 0.15 * h; drMax *= 1 + 0.25 * h; }
   const k = opt.drones || 1;
-  return { T, res, mob, F, Fr, dr: dr * k, drMax: drMax * k, A, D, M, Mp, nav, aw, ap, q, lim, ind, depth, home: 1.3 * m.terrain, ew: s.cyber, self: s.supply / 10, c2: j.c2, strike: j.strike, defend: j.defend, remake: j.remake, will: s.will, unity: s.unity, aid: opt.help ? n.help * (opt.aid ?? 1) : 0, youth: n.youth, most: 90 * n.pop, need: need(n), coast: n.econ.sea, pop: n.pop, bear: BEND + .1 * (s.will - 5) };
+  return { T, res, mob, F, Fr, dr: dr * k, drMax: drMax * k, A, D, M, Mp, nav, aw, ap, q, lim, ind, depth, home: 1.3 * m.terrain, ew: s.cyber, self: s.supply / 10, c2: j.c2, strike: j.strike, defend: j.defend, remake: j.remake, will: s.will, unity: s.unity, aid: opt.help ? n.help * (opt.aid ?? 1) : 0, youth: n.youthRatio ?? n.youth, most: 90 * n.pop, need: need(n), coast: n.econ.sea, pop: n.pop, bear: BEND + .1 * (s.will - 5) };
 }
 
 // How much strikes must destroy before a country gives in. Bombing alone rarely ends a war: Ukraine and Iran have fought on for years and months.
@@ -55,7 +58,9 @@ export function contact(a, b, geo) {
   if (geo.narrow.has(k)) return { type: 'narrow', d: Math.min(500, Math.max(150, km(a, b) * 0.6)) };
   return { type: 'far', d: Math.max(500, km(a, b) - 0.35 * (Math.sqrt(a.model.area * 1000) + Math.sqrt(b.model.area * 1000))) };
 }
-/** What part of a's forces can reach b's homeland. */
+/** Russia's navy is split between seas that lie far apart. This is the share that can fight each opponent. */
+const SEAS = { UKR: .2, TUR: .2, ROU: .2, BGR: .2, GEO: .2, AZE: .05, KAZ: .05, CHN: .4, PRK: .4, KOR: .4, JPN: .4, TWN: .4, FIN: .6, NOR: .6, SWE: .6, DNK: .6, DEU: .6, POL: .6, EST: .6, LVA: .6, LTU: .6, BLR: 0 };
+/** What part of a's forces can reach b's homeland. `fleet`: the share of a's navy that is in this part of the world. */
 export function reach(a, b, geo) {
   const { type, d } = contact(a, b, geo), A = a.assets, m = a.model, us = a.iso === 'USA', sea = m.sea && b.model.sea;
   let air = type === 'land' ? 1 : .85;
@@ -63,8 +68,9 @@ export function reach(a, b, geo) {
   const missile = d <= A.rng ? 1 : Math.exp(-3 * (d - A.rng) / A.rng);
   let navy = !sea ? 0 : d < 800 ? 1 : m.bw * Math.exp(-(d - 800) / 12000);
   if (A.major + A.cap === 0 && type !== 'land') navy = Math.min(navy, .1);
+  const fleet = a.iso === 'RUS' ? SEAS[b.iso] ?? 1 : 1; navy *= fleet;
   const lift = !sea ? 0 : A.lift * (type === 'narrow' ? 3 : d < 3000 ? 1 : us ? .9 : .5);
-  return { type, d, share: .7, lift, air, missile, navy };
+  return { type, d, share: .7, lift, air, missile, navy, fleet };
 }
 
 // ---------- 3. Random numbers that can be replayed ----------
@@ -123,6 +129,8 @@ function longwar(s, y, abroad) {
 }
 const repair = (s, y) => 1 - .035 * Math.min(1, 2 * y) * (.55 + .05 * s.p.remake + .3 * s.p.aid);   // share of the damage still there a week later
 const teff = (T, cap) => cap * (1 - Math.exp(-T / cap));
+/** Not more than about three million soldiers (in thousands) fit on one front. In the model any more add next to nothing (see teff), and the page counts them as a reserve that waits. */
+export const ROOM = 3000, atFront = T => Math.min(T, ROOM);
 function ground(a, arm, dr, aw, e, cap, g) {
   a.fp = a.F * a.m * arm; a.dp = a.Dr * (.5 + .5 * a.m) * g.dr * dr * a.jam; a.cp = a.cas * aw;
   a.L = a.p.q * Math.pow(teff(a.T, cap) + 1e-6, e) * Math.pow(a.fp + a.dp + a.cp + 1e-6, 1 - e);
@@ -198,19 +206,53 @@ const GUARD = 1.2;                                                             /
 const above = (s, v, g, rA) => { const x = Math.pow(s.A * s.p.q * rA + 1e-9, 1.5), y = Math.pow(v.A * v.p.q + g.kad * v.D + 1e-9, 1.5); return x / (x + y); };
 /** An army on foreign shores. It shares everything with its nation except its own soldiers, guns and losses. */
 function party(s, lift) { const x = Object.create(s); x.T = lift; x.F = Math.min(s.F * .35, lift * 7); x.cum = 0; x.tot = lift * 2.5; x.more = lift * .06; x.left = lift * 1.5; return x; }
-function real(a, b, ra, rb, g, o, tr) {
+// The main attack. Nobody attacks with equal force along a whole border. The attacker picks a goal (model/aims.mjs: the capital, a large city or a port),
+// gathers the best units on the way there and is stronger at that point for some weeks, until the defenders have moved reserves.
+// The rest of the front follows at about a third of that depth. After ten weeks without progress the main attack moves to another goal.
+/** How far the rest of the front has come, as a share of the main attack. When a defence collapses, the whole front moves. */
+export const flank = (x, D) => .35 + .65 * clamp((Math.abs(x) / D - .7) / .3, 0, 1);
+const FOCUS = .12, SETTLE = 6, STALL = 10, LONG = .10;                          // the extra strength at the start, how many weeks it lasts, when an attack counts as stuck, and how much long flanks help the defenders
+// Even an army that is too weak for a breakthrough gains some ground at the one point where it gathers its forces, and the defenders strike back there.
+const LOCAL = 1.9, REPLY = 1.2;                                                // how much stronger each side is at that point than along the whole front
+/** Kilometres gained or lost at the point of the main attack in a week without a breakthrough. */
+const bite = (t, r1, r2, g, D) => { if (!t.g[0].n) return 0; const up = r1 * LOCAL - g.thr, back = r2 * REPLY - g.thr, d = Math.max(t.dep[t.k], flank(Math.max(...t.dep), t.D) * Math.max(...t.dep)), most = Math.min(30, .12 * D) * clamp(up / .4, 0, 1); return (up > 0 && d < most ? .11 * g.v * Math.pow(up, .8) : 0) - (back > 0 && d > 0 ? .05 * g.v * Math.pow(back, .8) : 0); };
+const choose = (t, not = -1) => { const l = t.g.map((q, i) => i === not || t.fell[i] ? 0 : q.w), sum = l.reduce((p, q) => p + q, 0); if (!sum) return t.k; let v = t.u() * sum; for (let i = 0; i < l.length; i++) if ((v -= l[i]) < 0) return i; return t.k; };
+function thrust(list, D, pop, u, pick) {
+  const g = (list?.length ? list : [['', 0, 0, 1e9, 0, 0, 0, 0, 1]]).map(q => ({ n: q[0], km: q[3] > D * 1.1 ? q[3] : Math.min(q[3], .98 * D), w: q[8], cost: clamp((q[5] & 1 ? .08 : 0) + .01 + .9 * q[4] / 1000 / pop, 0, .22), hard: Math.min(10, 3 * Math.sqrt(q[4] / 1000)) }));
+  const t = { g, D, k: 0, dep: g.map(() => 0), fell: g.map(() => false), siege: g.map(() => 0), age: 0, mark: 0, idle: 0, moves: 0, u, news: [] }; t.k = pick != null && g[pick] ? pick : choose(t); return t;
+}
+const edge = t => t.g[0].n && t.age < SETTLE ? 1 + FOCUS * (1 - t.age / SETTLE) : 1;
+/** The main attack gains ground. Where it has moved to a new goal, it first catches up with the old depth. */
+function gain(t, step, room) { const x = Math.max(...t.dep), d = Math.max(t.dep[t.k], flank(x, t.D) * x), q = t.g[t.k]; if (!t.fell[t.k] && d <= q.km) room = Math.min(room, q.km); t.dep[t.k] = Math.max(d, Math.min(room, d + (d < x ? 1.6 : 1) * step)); return Math.max(x, t.dep[t.k]); }
+/** The defenders win ground back where the enemy stands deepest. */
+function pull(t, step) { const x = Math.max(0, Math.max(...t.dep) - step); t.dep = t.dep.map(d => Math.min(d, x)); return x; }
+/** A fallen city costs the defenders industry, recruits and courage. Half of that comes back when they free it. */
+const toll = (s, f) => { for (const k of ['ap', 'Mp', 'mob', 'Fr', 'dr', 'drMax']) s.p[k] *= f; s.spirit *= 1 + .6 * (f - 1); };
+function goals(t, own, inv, w, W, r1) {
+  const x = Math.max(...t.dep); t.age++;
+  t.g.forEach((q, i) => {
+    const d = Math.max(t.dep[i], flank(x, t.D) * x);
+    if (!t.fell[i] && d >= q.km && i === t.k && ++t.siege[i] <= q.hard * clamp(2.4 - r1, 0, 1.6)) { if (t.siege[i] === 1) t.news.push(['battle', i]); t.idle = 0; } // a large city is not taken in a day
+    else if (!t.fell[i] && d >= q.km) { t.fell[i] = true; toll(own, 1 - q.cost); t.news.push(['fell', i]); if (i === t.k) { const n = choose(t, i); if (n !== i) { t.k = n; t.age = 2; t.news.push(['next', n]); } t.idle = 0; t.mark = t.dep[t.k]; } }
+    else if (t.fell[i] && d < q.km * .9 - 1) { t.fell[i] = false; toll(own, 1 / (1 - .5 * q.cost)); t.news.push(['freed', i]); }
+  });
+  const d = t.dep[t.k]; if (d > t.mark + 2) { t.mark = d; t.idle = 0; } else { t.mark = Math.min(t.mark, d); t.idle++; }
+  if (t.idle >= STALL && t.moves <= w / 26 && w + 6 < W && strain(inv) < .8) { const n = choose(t, t.k); if (n !== t.k) { t.k = n; t.age = 0; t.moves++; t.mark = t.dep[n]; t.news.push(['shift', n]); } t.idle = 0; }
+}
+function real(a, b, ra, rb, g, o, tr, aims) {
   const near = ra.type === 'land', Da = a.p.depth, Db = b.p.depth, ka = a.p.home, kb = b.p.home, cap = 800 * g.cap, W = o.weeks; let x = 0, crossed = false, cross = o.cross, failed = false, landWeek = 0, tried = false, end = 0;
   // By land the attacker sends 70% of its army and keeps the rest at home.
   const full = a.p, home = { T: 0, pool: 0, F: 0 }; a.p = { ...full }; b.p = { ...b.p };
   if (near) { for (const f of ['T', 'pool', 'F']) { home[f] = a[f] * (1 - ra.share); a[f] *= ra.share; } for (const f of ['res', 'mob', 'Fr']) a.p[f] *= ra.share; a.tot = a.T + a.pool; if (tr) Object.assign(tr.start.a, { T: a.T, pool: a.pool, F: a.F }); }
   a.spirit = o.spirit[0]; b.spirit = o.spirit[1]; let shore = null, who = null;    // an army that has landed, and whose it is
   // Strength at sea near each coast. Fleets wear each other down; the share that is left counts at both coasts.
-  const sx0 = seaPower(a, ra.navy, ra.air, ra.missile) + .5, sy0 = seaPower(b, 1, .8, 1) + .05 * b.D * b.p.q + .5, tx0 = seaPower(a, 1, .8, 1) + .05 * a.D * a.p.q + .5, ty0 = seaPower(b, rb.navy, rb.air, rb.missile) + .5; let fa = 1, fb = 1;
+  const sx0 = seaPower(a, ra.navy, ra.air, ra.missile) + .5, sy0 = seaPower(b, rb.fleet, .8, 1) + .05 * b.D * b.p.q + .5, tx0 = seaPower(a, ra.fleet, .8, 1) + .05 * a.D * a.p.q + .5, ty0 = seaPower(b, rb.navy, rb.air, rb.missile) + .5; let fa = 1, fb = 1;
   const reaches = ra.navy + ra.air + ra.missile > .02 || rb.navy + rb.air + rb.missile > .02;
+  const out = thrust(near ? aims.ab : null, Db, b.p.pop, aims.u, aims.goal); let into = null; if (tr) tr.start.goals = near ? { a: aims.ab || [], b: aims.ba || [], k: out.k } : null;  // a's main attack in b's country, and b's in a's
   const homeward = () => { // a's people rise to defend their own country
-    if (crossed) return; crossed = true; a.soil = GUARD; b.soil = 1; if (near) { a.p.res = full.res; a.p.mob = full.mob * 1.25; a.p.Fr = full.Fr; a.tot += home.T + home.pool; } };
+    if (crossed) return; crossed = true; a.soil = GUARD; b.soil = 1; into = thrust(near ? aims.ba : null, Da, a.p.pop, aims.u); if (near) { a.p.res = full.res; a.p.mob = full.mob * 1.25; a.p.Fr = full.Fr; a.tot += home.T + home.pool; } };
   const join = () => { if (home.T > 0 || home.F > 0) for (const f of ['T', 'pool', 'F']) { const q = home[f] > 1e-3 ? Math.max(home[f] * .3, .001) : home[f]; a[f] += q; home[f] -= q; } };
-  const over = (win, how, more) => ({ win, how, week: end, x: clamp(x, -Da, Db), D: x < 0 ? Da : Db, Da, Db, dmg: b.hurt, dmgA: a.hurt, landWeek, crossed, sup: a.sup, short: [a.short, b.short], would: !!o.cross, ...more });
+  const over = (win, how, more) => ({ win, how, week: end, x: clamp(x, -Da, Db), D: x < 0 ? Da : Db, Da, Db, dmg: b.hurt, dmgA: a.hurt, landWeek, crossed, sup: a.sup, short: [a.short, b.short], would: !!o.cross, cities: [out, into].map(q => q && q.g[0].n ? q.g.filter((_, i) => q.fell[i]).map(v => v.n) : []), ...more });
   for (let w = 0; w < W; w++) {
     end = w + 1; const y = years(w); if (y) { longwar(a, y, !crossed); longwar(b, y, crossed); }
     air(a, b, g, ra.air, ra.missile); air(b, a, g, near ? 1 : .8, near ? 1 : Math.min(1, ra.missile + .1)); const sky = near ? b.sup : above(b, a, g, rb.air), rM = near ? 1 : rb.missile / Math.min(1, ra.missile + .1);
@@ -233,8 +275,10 @@ function real(a, b, ra, rb, g, o, tr) {
     if (inv) {
       if (crossed && near) join(); if (!near && inv.left > 0) { inv.T += inv.more; inv.left -= inv.more; }
       ground(inv, 1, 1, 1, .5, cap, g); ground(own, 1, 1, 1, .5, cap, g); if (near && crossed) inv.L *= FAR;
-      const r1 = inv.L / (own.L * k), r2 = own.L / (inv.L * BACK), v = q => Math.min(150, g.v * Math.pow(q - g.thr, 1.3)), on = Math.abs(x), room = Dk * Math.min(1, inv.T / (own.p.pop * HOLD)); let push = false;
-      if (r1 > g.thr) x += dir * Math.min(v(r1), Math.max(0, room - on)); else if (!near && r1 < .45) thrown = inv; else if (r2 > g.thr && on > 0) { push = true; x = dir * Math.max(0, on - v(r2)); }
+      const t = own === a ? into : out, r1 = inv.L * edge(t) / (own.L * k), r2 = own.L * (1 + (t.g[0].n ? LONG : 0) * Math.abs(x) / Dk) / (inv.L * BACK), v = q => Math.min(150, g.v * Math.pow(q - g.thr, 1.3)), on = Math.abs(x), room = Dk * Math.min(1, inv.T / (own.p.pop * HOLD)); let push = false;
+      if (r1 > g.thr) x = dir * gain(t, v(r1), Math.max(on, room)); else if (!near && r1 < .45) thrown = inv; else if (r2 > g.thr && on > 0) { push = true; x = dir * pull(t, v(r2)); }
+      else if (near) { const q = bite(t, r1, r2, g, Dk); if (q > 0) x = dir * gain(t, q, Math.max(on, room)); else if (q < 0 && on > 0) x = dir * pull(t, -q); }
+      if (near) goals(t, own, inv, w, W, r1); if (x === 0) x = 0;
       if (thrown) { const l = inv.T; if (who === 'a') a.lost += l; else b.lost += l; }
       else { // whoever pushes loses more
         const l1 = push ? bleed(inv, own.L, BACK, g, cap, 1, own) : bleed(inv, own.L, 1, g, cap, 1.35, own); bleed(own, inv.L, push ? 1 : k, g, cap, push ? 1.35 : 1, inv);
@@ -242,7 +286,7 @@ function real(a, b, ra, rb, g, o, tr) {
       }
       // the defender goes over the border
       if (near && !crossed && cross && x <= 0 && r2 * BACK * FAR / ka > g.thr) { homeward(); landWeek = landWeek || w + 1; }
-      else if (near && crossed && x >= 0 && a.L / (b.L * kb) > g.thr) { crossed = false; cross = false; a.soil = b.soil = 1; x = 0; }
+      else if (near && crossed && x >= 0 && a.L / (b.L * kb) > g.thr) { crossed = false; cross = false; a.soil = b.soil = 1; x = 0; into = null; Object.assign(out, { dep: out.dep.map(() => 0), age: 0, idle: 0, mark: 0 }); }
     } else { for (const s of [a, b]) { ground(s, 1, 1, 1, .5, cap, g); s.fp = s === a ? 0 : s.fp; } a.dp = a.cp = a.L = 0; }
     // how close each side is to collapse
     const fightA = near || who === 'a' ? strain(who === 'a' ? shore : a) : 0, atHome = near ? crossed : who === 'b';
@@ -250,7 +294,7 @@ function real(a, b, ra, rb, g, o, tr) {
     const cB = Math.max(near && !crossed || who === 'a' ? strain(b) : 0, near && crossed ? strain(b) : who === 'b' ? strain(shore) : 0, x / Db, a.sup > .75 ? b.hurt : 0, b.siege); o.c = [cA, cB];
     if (tr) {
       const A = snap(a), B = snap(b); if (!near) { const e = shore; const abroad = q => ({ T: q.T, F: q.fp, Dr: q.dp, cas: q.cp, L: q.L, strain: strain(q), cum: q.cum, tot: q.tot }); Object.assign(A, who === 'a' && !thrown ? abroad(e) : who === 'b' ? {} : { T: 0, F: 0, strain: 0 }); if (who === 'b' && !thrown) Object.assign(B, abroad(e)); }
-      tr.push({ w: w + 1, x: clamp(x, -Da, Db), D: x < 0 ? Da : Db, Da, Db, soil: near ? (crossed ? 'a' : 'b') : who === 'b' ? 'a' : 'b', crossed, a: A, b: B, sx, sy, sx0, sy0, tx, ty, dmg: b.hurt, dmgA: a.hurt, sky, landed: near || (!!shore && !thrown), thrown: !!thrown, sent: [ga, gb], shut: [ba, bb], siege: [a.siege, b.siege], c: o.c });
+      tr.push({ w: w + 1, x: clamp(x, -Da, Db), D: x < 0 ? Da : Db, Da, Db, soil: near ? (crossed ? 'a' : 'b') : who === 'b' ? 'a' : 'b', crossed, a: A, b: B, sx, sy, sx0, sy0, tx, ty, dmg: b.hurt, dmgA: a.hurt, sky, aim: near ? { by: crossed ? 'b' : 'a', k: (crossed ? into : out).k, dep: [...(crossed ? into : out).dep], fell: [...(crossed ? into : out).fell], news: [...out.news.splice(0).map(q => ['a', ...q]), ...(into?.news.splice(0) || []).map(q => ['b', ...q])] } : null, landed: near || (!!shore && !thrown), thrown: !!thrown, sent: [ga, gb], shut: [ba, bb], siege: [a.siege, b.siege], c: o.c });
     }
     if (o.nuclear) { if (o.nb && Math.max(x / Db, near && !crossed || who === 'a' ? strain(b) : 0, a.sup > .75 ? b.hurt : 0, b.siege) >= NUCLEAR) return over(null, 'nuclear', { risk: 'B' }); if (o.na && hA >= NUCLEAR) return over(null, 'nuclear', { risk: 'A' }); }
     if (thrown) { if (who === 'b') return over('B', 'repelled', { by: 'backlanding' }); shore = null; who = null; failed = true; if (!(cross && rb.lift > .5 && ty > 1.2 * tx)) return over('B', 'thrown'); }
@@ -273,14 +317,14 @@ function real(a, b, ra, rb, g, o, tr) {
   return tried || failed ? over('B', 'repelled', { by: 'time' }) : over(null, 'reach');
 }
 
-// ---------- 6. Playing a scenario ----------
+// ---------- 6. Running a scenario ----------
 export const FIELDS = ['plains', 'mountains', 'sea', 'attackA', 'attackB'];
 /** Prepares two nations and the chosen options. Fields: plains, mountains, sea, attackA (A invades B), attackB (B invades A). */
 export function prepare(A, B, geo, o = {}) {
-  const opt = { field: 'plains', weeks: 52, first: null, help: false, drones: 1, nuclear: true, cause: 'clash', counter: 'auto', world: true, ...o }, real = opt.field === 'attackA' || opt.field === 'attackB';
+  const opt = { field: 'plains', weeks: 52, first: null, help: false, drones: 1, nuclear: true, cause: 'clash', counter: 'auto', world: true, goal: null, ...o }, real = opt.field === 'attackA' || opt.field === 'attackB';
   const c = CAUSES[opt.cause], away = opt.field === 'attackB', blame = !real ? [0, 0] : away ? [c.blame[1], c.blame[0]] : c.blame, spirit = !real || !opt.world ? [1, 1] : away ? [c.spirit[1], c.spirit[0]] : c.spirit, none = { lost: 0, west: 0, china: 0, russia: 0, rest: 0, own: 0, will: [0, 0, 0, 0] };
   const san = real && opt.world ? [sanctions(A, B, blame[0]), sanctions(B, A, blame[1])] : [none, none], aid = k => real && opt.world ? 1 - .7 * blame[k] : 1;
-  return { A, B, opt, blame, spirit, san, pa: derive(A, { ...opt, aid: aid(0) }), pb: derive(B, { ...opt, aid: aid(1) }), rab: reach(A, B, geo), rba: reach(B, A, geo) };
+  return { A, B, opt, blame, spirit, san, pa: derive(A, { ...opt, aid: aid(0) }), pb: derive(B, { ...opt, aid: aid(1) }), rab: reach(A, B, geo), rba: reach(B, A, geo), aims: { ab: geo.aims?.[A.iso + '-' + B.iso], ba: geo.aims?.[B.iso + '-' + A.iso] } };
 }
 /** Chance that the defender carries the war into the attacker's country once it has the upper hand. */
 export function crossing(D, A, opt) {
@@ -294,8 +338,9 @@ export function play(s, seed, trace = null, noise = 1) {
   const f = s.opt.field; if (f === 'plains' || f === 'mountains' || f === 'sea') { if (s.opt.first === 'A') surprise(a, b); if (s.opt.first === 'B') surprise(b, a); }
   if (f === 'attackA' || f === 'attackB') {
     const away = f === 'attackB', u = 1 / (1 + Math.exp(-1.702 * r())); o.cross = u < (away ? crossing(s.A, s.B, s.opt) : crossing(s.B, s.A, s.opt));
-    if (!away) { const z = real(a, b, s.rab, s.rba, g, o, trace); z.c = o.c; return z; }
-    const q = { ...o, na: o.nb, nb: o.na, lost: [o.lost[1], o.lost[0]], spirit: [o.spirit[1], o.spirit[0]] }, z = real(b, a, s.rba, s.rab, g, q, trace); // B is the attacker here, so swap the names back
+    const chance = () => 1 / (1 + Math.exp(-1.702 * r())), aims = { ab: away ? s.aims.ba : s.aims.ab, ba: away ? s.aims.ab : s.aims.ba, u: chance, goal: s.opt.goal };
+    if (!away) { const z = real(a, b, s.rab, s.rba, g, o, trace, aims); z.c = o.c; return z; }
+    const q = { ...o, na: o.nb, nb: o.na, lost: [o.lost[1], o.lost[0]], spirit: [o.spirit[1], o.spirit[0]] }, z = real(b, a, s.rba, s.rab, g, q, trace, aims); // B is the attacker here, so swap the names back
     return { ...z, win: z.win && (z.win === 'A' ? 'B' : 'A'), risk: z.risk && (z.risk === 'A' ? 'B' : 'A'), short: [z.short[1], z.short[0]], c: [q.c[1], q.c[0]] };
   }
   const z = f === 'sea' ? sea(a, b, g, o, trace) : land(a, b, f === 'mountains', g, o, trace);

@@ -1,28 +1,31 @@
 // View 1: the ranking and the explanation of the scores.
-import { $, $$, esc, f1, flagEl, stars, the, list, CRIT, CK, GROUPS } from './util.js';
+import { $, $$, esc, f1, ord, flagEl, stars, the, The, list, CRIT, CK, GROUPS } from './util.js';
+import { checks } from './how.js';
 
 const diff = n => n.gfp - n.rank;
 const chip = d => `<span class="diff ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '▲' : d < 0 ? '▼' : ''}${d ? Math.abs(d) : 'same'}</span>`;
 const heat = v => `style="--h:${Math.round(Math.min(100, Math.max(0, (v - 1) * 11.5)))}%"${v >= 7.2 ? ' class="hot"' : ''}`;
-let state = { q: '', region: '', sort: 'rank', mode: 'list' };
+let state = { q: '', region: '', sort: 'rank', mode: 'list', help: true };
 const SORTS = { rank: ['Score', n => -n.rank], gain: ['Gain against GFP', diff], league: ['Simulated league', n => -n.league[0]] };
 
 export async function ranking(root, D) {
   const regions = [...new Set(D.top.map(n => n.region))].sort();
   root.innerHTML = `
-  <div class="hero"><div class="wrap"><h1>Fifty militaries, ranked by what they could really use in a war</h1>
-    <p class="lead">Most rankings count what a nation owns. This one counts which weapons work, how well they are used and how long they would last.</p></div></div>
+  <div class="hero"><div class="wrap"><h1>Paper strength does not win wars</h1>
+    <p class="lead">The 50 strongest militaries, ranked by what works today, what is proven in war, and how long each one could keep fighting.</p></div></div>
   <div class="wrap">
     <ul class="how">
       <li><b>vs GFP</b> shows the places gained <span class="diff up">▲</span> or lost <span class="diff down">▼</span> against Global Firepower, the best-known military ranking on the internet.</li>
       <li><b>${stars({ star: 2 })}</b> marks a large nuclear arsenal with worldwide reach, and <b>${stars({ star: 1 })}</b> a small or regional one. Nuclear weapons do not count in the score.</li>
-      <li><b>W–D–L</b> counts wins, draws and losses in simulated wars against the five nations above and the five below.</li>
+      <li><b>W–D–L</b> counts wins, draws and losses in simulated wars against the five nations above and the five below. They last up to five years, and every nation fights alone.</li>
+      <li><b>Help from allies</b> counts in the score as it is today: weapons, money and shared intelligence, but never allied soldiers. ${helped(D)}</li>
     </ul>
     <div class="tools" role="search">
       <label class="f"><span>Find a nation</span><input id="q" type="search" autocomplete="off" placeholder="Name"></label>
       <label class="f"><span>Region</span><select id="region"><option value="">All regions</option>${regions.map(r => `<option>${esc(r)}</option>`).join('')}</select></label>
       <label class="f"><span>Order by</span><select id="sort">${Object.entries(SORTS).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}<optgroup label="One score">${CRIT.map(c => `<option value="${c.k}">${c.name}</option>`).join('')}</optgroup></select></label>
-      <div class="seg" role="group" aria-label="Amount of detail"><button type="button" data-mode="list" aria-pressed="true">Summary</button><button type="button" data-mode="all" aria-pressed="false">All 14 scores</button></div>
+      <div class="f"><span id="t1">Help from allies</span><div class="seg" role="group" aria-labelledby="t1"><button type="button" data-help="1" aria-pressed="true">Counted</button><button type="button" data-help="" aria-pressed="false">Left out</button></div></div>
+      <div class="f"><span id="t2">Detail</span><div class="seg" role="group" aria-labelledby="t2"><button type="button" data-mode="list" aria-pressed="true">Summary</button><button type="button" data-mode="all" aria-pressed="false">All 14 scores</button></div></div>
     </div>
     <div id="table"></div>
   </div>
@@ -31,13 +34,17 @@ export async function ranking(root, D) {
   $('#q', root).addEventListener('input', e => { state.q = e.target.value.trim().toLowerCase(); draw(); });
   $('#region', root).addEventListener('change', e => { state.region = e.target.value; draw(); });
   $('#sort', root).addEventListener('change', e => { state.sort = e.target.value; draw(); });
-  $$('.seg button', root).forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.mode; $$('.seg button', root).forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); }));
+  $$('.seg button', root).forEach(b => b.addEventListener('click', () => { if ('help' in b.dataset) state.help = !!b.dataset.help; else state.mode = b.dataset.mode; $$('button', b.parentNode).forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); }));
   $('#table', root).addEventListener('click', e => { const r = e.target.closest('tr[data-iso]'); if (r && !e.target.closest('a')) location.hash = 'nation-' + r.dataset.iso.toLowerCase(); });
   draw(); method($('#method', root), D);
 }
 
+/** The two nations that gain most from their partners, in one sentence. */
+const helped = D => { const l = D.top.filter(n => n.own?.why && n.own.rank > n.rank).sort((a, b) => (b.total - b.own.total) - (a.total - a.own.total)); return l.length ? `Without it ${list(l.map(n => `${the(n)} would fall from ${ord(n.rank)} to ${ord(n.own.rank)}`)).replace(/ and (\S+) would fall/, ' and $1')}.` : ''; };
+/** The nation as the table shows it: with the help of allies, or without. */
+const face = n => state.help ? n : { ...n, was: n.rank, rank: n.own.rank, total: n.own.total, record: n.own.record, scores: { ...n.scores, ...n.own.scores } };
 function table(D) {
-  const s = state.sort, key = SORTS[s]?.[1] || (n => n.scores[s]), rows = D.top.filter(n => (!state.q || n.name.toLowerCase().includes(state.q) || n.capital.toLowerCase().includes(state.q)) && (!state.region || n.region === state.region)).sort((a, b) => key(b) - key(a) || a.rank - b.rank);
+  const s = state.sort, key = SORTS[s]?.[1] || (n => n.scores[s]), rows = D.top.map(face).filter(n => (!state.q || n.name.toLowerCase().includes(state.q) || n.capital.toLowerCase().includes(state.q)) && (!state.region || n.region === state.region)).sort((a, b) => key(b) - key(a) || a.rank - b.rank);
   if (!rows.length) return `<p class="empty">No nation in the top 50 matches. Clear the search or choose another region.</p>`;
   const name = n => `<td class="nm"><a href="#nation-${n.iso.toLowerCase()}">${flagEl(n.iso)}<span>${esc(n.name)}</span></a>${stars(n)}</td>`;
   if (state.mode === 'all') { // the header is drawn twice: once for the eye, staying in view, and once inside the table for screen readers
@@ -46,43 +53,60 @@ function table(D) {
     <div class="heads" aria-hidden="true"><table class="rank all">${cols}<thead><tr>${first}${CRIT.map(c => `<th title="${esc(c.name)}"${s === c.k ? ' class="on"' : ''}><span>${c.short}</span><b>${W[c.k]}%</b><i style="width:${W[c.k] / most * 100}%"></i></th>`).join('')}</tr></thead></table></div>
     <div class="scroll"><table class="rank all">${cols}<thead><tr>${first}${CRIT.map(c => `<th scope="col">${esc(c.name)}, weight ${W[c.k]}%</th>`).join('')}</tr></thead><tbody>${rows.map(n => `<tr data-iso="${n.iso}"><td class="no">${n.rank}</td>${name(n)}<td class="sc">${f1(n.total)}</td>${CRIT.map(c => `<td ${heat(n.scores[c.k])}>${f1(n.scores[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
   const one = CK[s], lg = s === 'league', val = n => one ? n.scores[s] : lg ? n.league[1] * 100 : n.total, w = n => one ? n.scores[s] * 10 : lg ? n.league[1] * 100 : n.total;
-  return `<table class="rank"><thead><tr><th scope="col" class="no">${lg ? 'League' : '#'}</th><th scope="col">Nation</th><th scope="col" class="r">${one ? `${one.short} <b class="wt">${D.weights[s]}%</b>` : lg ? 'Points' : 'Score'}</th><th scope="col" class="r">vs GFP</th><th scope="col" class="r">W–D–L</th></tr></thead><tbody>${rows.map(n => `<tr data-iso="${n.iso}"><td class="no">${lg ? n.league[0] : n.rank}</td>${name(n)}<td class="sc r"><b>${f1(val(n))}</b><i class="bar"><i style="width:${w(n)}%"></i></i></td><td class="r">${chip(diff(n))}</td><td class="r rec">${lg ? n.league.slice(2).join('–') : n.record.join('–')}</td></tr>`).join('')}</tbody></table>${lg ? '<p class="note">In the league every nation fights the 49 others on five battlefields. Points are the average result, where 100 would mean winning every battle.</p>' : ''}`;
+  return `${state.help ? '' : '<p class="note">This is the ranking without weapons, money and intelligence from partners. “Change” shows the places gained or lost against the ranking with that help.</p>'}<table class="rank"><thead><tr><th scope="col" class="no">${lg ? 'League' : '#'}</th><th scope="col">Nation</th><th scope="col" class="r">${one ? `${one.short} <b class="wt">${D.weights[s]}%</b>` : lg ? 'Points' : 'Score'}</th><th scope="col" class="r">${state.help ? 'vs GFP' : 'Change'}</th><th scope="col" class="r">W–D–L</th></tr></thead><tbody>${rows.map(n => `<tr data-iso="${n.iso}"><td class="no">${lg ? n.league[0] : n.rank}</td>${name(n)}<td class="sc r"><b>${f1(val(n))}</b><i class="bar"><i style="width:${w(n)}%"></i></i></td><td class="r">${chip(state.help ? diff(n) : n.was - n.rank)}</td><td class="r rec">${lg ? n.league.slice(2).join('–') : n.record.join('–')}</td></tr>`).join('')}</tbody></table>${lg ? '<p class="note">In the league every nation fights the 49 others on five battlefields. Points are the average result, where 100 would mean winning every battle.</p>' : ''}`;
 }
 
 /** What the outside world changes: the ranking test was run with and without blockades and sanctions, and with trade as a 15th score. */
 function worldTest(D) {
   const w = D.world, nm = k => esc(the(D.by[k])), big = [...w.extra].map(([k, to, from]) => [k, from - to]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), most = Math.max(0, ...w.gain.map(g => Math.abs(g[1]))), step = ([k, d]) => `${nm(k)} ${d > 0 ? 'would rise' : 'would fall'} by ${Math.abs(d)} ${Math.abs(d) === 1 ? 'place' : 'places'}`;
-  const moved = w.moved.length ? `${w.moved.length} of the 50 nations change places: ${list(w.moved.slice(0, 8).map(([k, , to]) => `${nm(k)} (now ${to})`))}${w.moved.length > 8 ? ' and others' : ''}.` : 'No nation in the top 50 changes its place.';
+  const moved = w.moved.length ? `${w.moved.length} of the 50 nations change places: ${w.moved.length > 6 ? `${w.moved.slice(0, 5).map(([k, , to]) => `${nm(k)} (now ${to})`).join(', ')} and ${w.moved.length - 5} others` : list(w.moved.map(([k, , to]) => `${nm(k)} (now ${to})`))}.` : 'No nation in the top 50 changes its place.';
   return `<p>They are part of every simulated war now. A stronger navy closes the enemy’s ports, and other states stop trading with the side that they blame. To see what this does to the ranking, all match-ups were fought twice, once with and once without the outside world.</p>
   <ul class="caution"><li><b>In the match-ups the effect is small.</b> ${moved} The average result of a nation against the 49 others moves by at most ${f1(most)} points out of 100.</li>
-  <li><b>The reason is time.</b> The match-ups last one year at most. Shortages start after about a month and are fully felt after half a year, when many wars are already decided. The strongest nations also produce most of their own energy and food.</li>
+  <li><b>The reason is time.</b> A match-up can last up to five years, but many wars are decided earlier. Shortages start after about a month and are fully felt only after half a year. The strongest nations also produce most of their own energy and food.</li>
   <li><b>In single wars the effect can be large.</b> In a long war an island such as Taiwan, Japan or Singapore can be starved into giving in without a landing. The 1v1 page shows this.</li>
-  <li><b>As a separate score it would matter more.</b> If safety from blockades and sanctions were a 15th score with a weight of 5%, ${w.extra.length} of the 50 nations would move, most of them by one place. The largest moves: ${list(big.slice(0, 5).map(step))}. This site keeps 14 scores, because “Energy and food” already measures much of the same thing.</li></ul>`;
+  <li><b>As a separate score it would matter more.</b> If safety from blockades and sanctions were a 15th score with a weight of 5%, ${w.extra.length} of the 50 nations would move, ${w.extra.filter(([, to, from]) => Math.abs(to - from) === 1).length} of them by only one place. The largest moves: ${list(big.slice(0, 5).map(step))}. This site keeps 14 scores, because “Energy and food” already measures much of the same thing.</li></ul>`;
+}
+/** What counts as help from allies, and what it changes. */
+function helpTest(D) {
+  const l = D.top.filter(n => n.own?.why).sort((a, b) => a.rank - b.rank), row = n => `<tr><td>${esc(n.name)}</td><td class="r">${ord(n.rank)}, ${f1(n.total)}</td><td class="r">${ord(n.own.rank)}, ${f1(n.own.total)}</td></tr>`, up = D.top.filter(n => !n.own.why && n.own.rank < n.rank).sort((a, b) => a.rank - b.rank).slice(0, 4), rest = D.top.filter(n => !n.own.why && n.own.scores.c2 !== undefined).length;
+  return `<p>Yes, as it is today. The 14 scores count weapons and money that a nation receives, and intelligence that stronger allies share. They never count allied soldiers. The simulated match-ups are always fought alone, without any help.</p>
+  <table class="plain"><thead><tr><th scope="col">Nation</th><th scope="col" class="r">With help</th><th scope="col" class="r">Alone</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table>
+  <ul class="caution"><li><b>Only two nations gain much.</b> ${esc(list(l.map(The)))} would lose ${list(l.map(n => f1(n.total - n.own.total)))} points without partners. Their pages show every score with and without help.</li>${up.length ? `<li><b>Others would move up.</b> ${esc(list(up.map(n => `${the(n)} to ${ord(n.own.rank)}`)))}.</li>` : ''}<li><b>For ${rest} more nations the difference is small.</b> They see part of what American satellites and aircraft see, and that is worth half a point at most.</li><li>The switch above the table shows the whole ranking without help.</li></ul>`;
+}
+/** Why wins in the match-ups move a nation so little. */
+function overTest(D) {
+  const n = D.top.filter(x => x.rank > 3 && x.rank <= 15).sort((a, b) => (b.record[0] - b.record[2]) - (a.record[0] - a.record[2]) || a.rank - b.rank)[0], m = D.top[n.rank - 2], W = D.weights, cost = (W.drone * (m.scores.drone - n.scores.drone) + W.combat * (m.scores.combat - n.scores.combat)) / 10;
+  return `<p>Yes. ${esc(The(n))} is the clearest case, with ${n.record[0]} wins in ${n.record.reduce((a, b) => a + b)} match-ups and rank ${n.rank}. The two parts measure different things.</p>
+  <ul class="caution"><li><b>A match-up starts from what is in the arsenal.</b> Soldiers, working weapons, ammunition and factories decide most of it. Proof in war and practice with drones hardly count there, because nobody can measure them in a war that never happened.</li>
+  <li><b>The 14 scores also ask what is proven.</b> Drones and combat record together make up ${W.drone + W.combat}% of the score. Here ${esc(the(n))} is ${f1(cost)} points behind ${esc(the(m))}, the nation one place higher.</li>
+  <li><b>That is on purpose.</b> Strength on paper has misled experts before. In 2022 many expected Russia to beat Ukraine within days or weeks. So the match-ups move a nation by at most 3 points, and ${esc(the(n))} already gets ${n.adj >= 2.95 ? 'all of them' : f1(n.adj)}.</li>
+  <li><b>If the match-ups counted twice as much, ${esc(the(n))} would rank ${ord(n.twice)}.</b> Then wars that never happened could move a nation by 6 points, almost as much as the ${W.combat} points for results in real wars.</li>
+  <li><b>Counting only simulated wars, ${esc(the(n))} would rank ${ord(n.league[0])}.</b> Order the table by “Simulated league” to see that ranking.</li></ul>`;
 }
 function method(root, D) {
   const W = D.weights, sum = g => CRIT.filter(c => c.g === g).reduce((a, c) => a + W[c.k], 0);
   root.innerHTML = `<div class="wrap">
   <h2 class="big">How the ranking works</h2>
-  <p class="lead">Each nation gets 14 scores from 0 to 10. Each score has a weight, and the weighted total runs from 0 to 100. Then every nation fights the five nations above and the five below, and the results move the total by up to 3 points.</p>
+  <p class="lead">Each nation gets 14 scores from 0 to 10. Each score has a weight, and the weighted total runs from 0 to 100. Then every nation fights the five nations above and the five below, and the results move the total by up to 3 points. <a href="#how">How a simulated war works</a></p>
 
   <h3>The 14 scores and their weights</h3><p class="note">Tap a score to see the question behind it and the parts that add up to 10 points. The page of each nation shows the same parts with its own numbers.</p>
   ${Object.entries(GROUPS).map(([g, t]) => `<div class="crit"><h4>${t} <span>${sum(g)}%</span></h4>${CRIT.filter(c => c.g === g).map(c => `<details class="cr"><summary><b>${W[c.k]}%</b><span>${c.name}</span><i class="bar"><i style="width:${W[c.k] / 27 * 100}%"></i></i></summary><div><p>${c.ask}</p><p class="how">${c.how}</p></div></details>`).join('')}</div>`).join('')}
+
+  <h3>Does the help of allies count?</h3>
+  ${helpTest(D)}
+
+  <h3>Can a nation win its match-ups and still rank lower?</h3>
+  ${overTest(D)}
 
   <h3>Do blockades and sanctions change the ranking?</h3>
   ${worldTest(D)}
 
   <h3>Does it match real wars?</h3>
   <p>The simulated wars were compared with recent wars and published war games. They point in the same direction, but they are much simpler than reality.</p>
-  <div class="stackt"><table class="plain"><thead><tr><th scope="col">War</th><th scope="col">In the simulation</th><th scope="col">In reality</th></tr></thead><tbody>
-  <tr><td>Russia attacks Ukraine, with foreign aid</td><td>Ukraine holds in 97% of runs, and the front moves by about 10 km in a year. Over five years Ukraine still holds in 96% of runs.</td><td>Russia gained only about 83 square kilometres in 2026 by one count.</td></tr>
-  <tr><td>Azerbaijan attacks Armenia</td><td>Azerbaijan wins within weeks.</td><td>Azerbaijan won in 44 days in 2020.</td></tr>
-  <tr><td>India attacks Pakistan</td><td>Pakistan holds in 98% of runs.</td><td>Four days of fighting in May 2025 moved no border.</td></tr>
-  <tr><td>Cambodia attacks Thailand</td><td>The attack fails, and in 55% of runs Thailand then occupies parts of Cambodia that decide the war.</td><td>In 2025 Thailand took most of the disputed ground.</td></tr>
-  <tr><td>United States attacks Iran</td><td>American aircraft control the sky, and strikes force Iran to give in after about eight months.</td><td>Iran lost its navy and air force in 2026 but still fights after ten months. The simulation is too hopeful for the attacker.</td></tr>
-  <tr><td>China attacks Taiwan, with half of the American fleet, a third of the American aircraft and most of Japan’s forces helping</td><td>China occupies Taiwan in 10% of runs and starves the island out within a year in 33%. In the other runs Taiwan holds.</td><td>In most of 24 CSIS war games the invasion failed, with heavy losses on all sides.</td></tr></tbody></table></div>
+  ${checks()}
 
   <h3>Keep in mind</h3>
-  <ul class="caution"><li>Parts of a score that are marked “estimate” or “judged” rest on this site’s own reading of public reports. Another analyst could move a nation by several places.</li><li>The open battlefields assume that both sides can bring everything they have. That favours large armies.</li><li>Ukraine’s score assumes that foreign aid continues. In the match-ups Ukraine fights without aid.</li><li>The wars in Ukraine, Iran and Yemen are still going on, and many loss figures come from the nations that are fighting.</li><li>The safety of a nation’s neighbourhood and the strength of its alliances are shown on its page, but they are not part of the score.</li><li>The military-age trend matters over decades. The effect on a simulated war of five years is small, and there is none in the first year.</li></ul>
+  <ul class="caution"><li>Parts of a score that are marked “estimate” or “judged” rest on this site’s own reading of public reports. Another analyst could move a nation by several places.</li><li>The open battlefields assume that both sides can bring everything they have. That favours large armies.</li><li>The wars in Ukraine, Iran and Yemen are still going on, and many loss figures come from the nations that are fighting.</li><li>The safety of a nation’s neighbourhood and the strength of its alliances are shown on its page, but they are not part of the score.</li><li>The military-age trend matters over decades. The effect on a simulated war of five years is small, and there is none in the first year.</li></ul>
 
   <h3>Main sources</h3>
   <ul class="srcs">${SOURCES.map(([a, u, b]) => `<li><a href="${esc(u)}">${esc(a)}</a><span>${esc(b)}</span></li>`).join('')}</ul>

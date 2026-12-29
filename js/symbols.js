@@ -35,6 +35,11 @@ export function lock(x, c, X, Y, side, alpha = 1, z = 1) { x.save(); x.translate
 export function peaks(x, c, pts) { x.strokeStyle = c.contour; x.lineWidth = 1.1; x.beginPath(); for (const [u, v, h] of pts) { x.moveTo(u - h, v + h * .8); x.lineTo(u, v - h * .6); x.lineTo(u + h, v + h * .8); } x.stroke(); }
 export function frontLine(x, c, trace) { x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = c.paper; x.lineWidth = 6; x.beginPath(); trace(); x.stroke(); x.strokeStyle = c.ink; x.lineWidth = 2.8; x.beginPath(); trace(); x.stroke(); }
 
+/** The city or port that the main attack is aimed at: the sight of a gun in the colour of the attacker. */
+export function target(x, c, X, Y, side, r = 11.5) { for (const [w, col] of [[4.6, c.paper], [2, c[side]]]) { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.arc(X, Y, r, 0, TAU); for (const v of [0, 1, 2, 3]) { const e = v * Math.PI / 2; x.moveTo(X + Math.cos(e) * (r - 3), Y + Math.sin(e) * (r - 3)); x.lineTo(X + Math.cos(e) * (r + 4), Y + Math.sin(e) * (r + 4)); } x.stroke(); } }
+/** A city that has fallen: a dot in the colour of the army that holds it. */
+export function held(x, c, X, Y, side) { x.save(); x.beginPath(); x.arc(X, Y, 5, 0, TAU); x.fillStyle = c[side]; x.strokeStyle = c.paper; x.lineWidth = 3; x.stroke(); x.fill(); x.restore(); }
+
 /** One symbol in the colour of the text, 26 by 18 pixels, for the closed key. It stands for both sides. */
 export function smallIcon(canvas, type, c) {
   const k = Math.min(3, window.devicePixelRatio || 1); canvas.width = 26 * k; canvas.height = 18 * k; const x = canvas.getContext('2d'), both = { ...c, a: c.ink }; x.setTransform(k, 0, 0, k, 13 * k, 9 * k);
@@ -47,5 +52,5 @@ export function keyIcon(canvas, type, c, side = 'a') {
   if (type === 'air') { plane(x, c, -11, 0, 0, 'a', 1, .95); plane(x, c, 12, 0, Math.PI, 'b', 1, .95); } if (type === 'sea') { ship(x, c, -11, 2, 'a', 1, .8); ship(x, c, 12, 2, 'b', 1, .8); }
   if (type === 'hit') { curve(10); burn(x, c, 13, 3, 7, .35, 1, 4); } if (type === 'shot') { curve(8); cross(x, c, 12, 3); } if (type === 'burn') { burn(x, c, -11, 2, 7, 9, 1, 2); burn(x, c, 2, -3, 6, 9, 1, 5); burn(x, c, 14, 4, 6.5, 9, 1, 9); }
   if (type === 'front') frontLine(x, c, () => { x.moveTo(-19, 4); x.bezierCurveTo(-8, -9, 4, 11, 19, -4); }); if (type === 'taken') { x.fillStyle = c[side === 'a' ? 'bs' : 'as']; x.strokeStyle = c.ink; x.lineWidth = 1; x.beginPath(); x.roundRect(-18, -9, 36, 18, 3); x.fill(); x.globalAlpha = .46; x.fillStyle = c[side]; x.fill(); x.globalAlpha = 1; x.stroke(); }
-  if (type === 'lock') lock(x, c, 0, 0, side); if (type === 'capital') capital(x, c, 0, 0); if (type === 'peaks') peaks(x, c, [[-12, 3, 5], [0, -2, 6], [12, 3, 5]]); if (type === 'part') { unit(x, c, -10, 0, 'a', 'men', 1, .74); unit(x, c, 11.5, 0, 'a', 'men', .42, .74); }
+  if (type === 'lock') lock(x, c, 0, 0, side); if (type === 'goal') target(x, c, 0, 0, side, 7.6); if (type === 'held') held(x, c, 0, 0, side); if (type === 'capital') capital(x, c, 0, 0); if (type === 'peaks') peaks(x, c, [[-12, 3, 5], [0, -2, 6], [12, 3, 5]]); if (type === 'part') { unit(x, c, -10, 0, 'a', 'men', 1, .74); unit(x, c, 11.5, 0, 'a', 'men', .42, .74); }
 }
